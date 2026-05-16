@@ -34,8 +34,7 @@ The website acts as a lightweight web-based GCS and supports:
 - `tests/`
   Python tests for QR parsing, route planning, mission flow, control services, and parameter behavior
 
-- `MissionPlanner-master/`
-  Reference Mission Planner source added for study/reference while moving operator workflows into the web platform
+The repository does not bundle Mission Planner source code. The web platform is designed to operate independently, while still mirroring Mission Planner style mission and telemetry workflows through the backend bridge.
 
 ## Main features
 

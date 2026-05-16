@@ -15,5 +15,6 @@ backend/app/__pycache__/
 backend/app/services/__pycache__/
 
 MissionPlanner-master.zip
+MissionPlanner-master/
 MissionPlanner-master/ExtLibs/wasm/wwwroot/Cesium/Cesium.js
 MissionPlanner-master/ExtLibs/wasm/wwwroot/Cesium/Cesium.js.map
