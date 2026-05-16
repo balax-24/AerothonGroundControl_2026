@@ -1,0 +1,471 @@
+AEROTHON DRONE PLATFORM
+FULL CAPABILITIES AND WHAT IT DOES
+
+==================================================
+1. OVERVIEW
+==================================================
+
+This project is a browser-based drone operations platform for an Aerothon-style mission workflow.
+
+Its main purpose is to give one operator a single website where they can:
+- monitor the drone
+- view mission state
+- see waypoint and route data
+- import QR-based target coordinates
+- preview route planning
+- see AI / YOLO detections
+- watch mission logs and system evidence
+
+This system is built as:
+- a React frontend dashboard
+- a Python FastAPI backend bridge
+- a Raspberry Pi + Wi-Fi dongle onboard processing layer
+- an offboard laptop/server processing and fallback layer
+
+
+==================================================
+2. WHAT THE PROJECT IS CAPABLE OF
+==================================================
+
+This project is capable of the following major functions.
+
+
+2.1 Dashboard Control Website
+
+The frontend provides a complete operator dashboard with these sections:
+
+- Mission Control
+- Map and Waypoints
+- Video and AI
+- Telemetry and Mission Planner Mirror
+- Logs and Analytics
+
+So the website is not just a display page.
+It is structured like a lightweight browser-based ground control station.
+
+
+2.2 Live Telemetry Display
+
+The system can display live or simulated telemetry data such as:
+
+- latitude
+- longitude
+- altitude
+- speed
+- heading
+- roll
+- pitch
+- battery percentage
+- battery voltage
+- GPS fix
+- satellite count
+- armed/disarmed state
+- flight mode
+- mission status
+- link quality
+- backend/system messages
+
+This telemetry is managed by the backend and streamed to the frontend through WebSockets.
+
+
+2.3 Mission Planner Style Mission Visibility
+
+The project can show the mission in a Mission Planner-like website workflow.
+
+It can represent:
+- current mission status
+- active waypoint
+- mission progress
+- home location
+- target location
+- mission waypoints
+- route preview
+- return path
+
+This means the website acts as a mission visibility layer over the backend mission logic.
+
+
+2.4 QR to Coordinates Support
+
+The project supports QR content being converted into coordinates.
+
+It can parse many types of QR payload text and extract latitude and longitude.
+
+Supported coordinate styles include:
+- `13.0875,80.2765`
+- `13.0875 80.2765`
+- `TARGET=13.0875,80.2765`
+- `COORDS:13.0875,80.2765`
+- `LAT:13.0875 LON:80.2765`
+- `LATITUDE=13.0875 LONGITUDE=80.2765`
+- `geo:13.0875,80.2765`
+- map query links with coordinates
+- JSON payloads with lat/lon
+- nested JSON payloads containing target coordinates
+
+When valid coordinates are found:
+- the backend creates a mission draft
+- the route preview is prepared
+- the draft is shown in the website
+
+
+2.5 Draft-First Mission Workflow
+
+The mission workflow is designed to be safer than direct auto-execution.
+
+Current workflow:
+
+1. QR or manual input gives coordinates
+2. Backend parses the target
+3. Backend creates a mission draft
+4. Backend plans a route preview
+5. Website shows draft and route
+6. Operator confirms the draft
+7. Operator uploads the mission
+8. Operator starts the mission
+
+This means the system does not blindly push scanned coordinates into a live mission without review.
+
+
+2.6 Manual Mission Creation
+
+The backend also supports manual draft creation by coordinate input.
+
+This allows an operator to:
+- define a target manually
+- generate a route preview
+- create waypoints
+- go through the same confirm/upload/start flow
+
+
+2.7 Waypoint Generation
+
+The project can generate a basic mission waypoint flow consisting of:
+
+- home/start point
+- target point
+- return/home point
+
+These waypoints are stored in a mission draft and displayed in the UI.
+
+
+2.7.1 Waypoint Editing From Web Map
+
+The project now supports waypoint editing directly from the website map section.
+
+This includes:
+- selecting a waypoint
+- changing latitude, longitude, and altitude from the website
+- clicking on the map area to move the selected waypoint
+- adding extra mid-mission waypoints
+- saving the edited waypoint list back into the mission draft
+- rebuilding the route preview after saving
+
+
+2.8 A* Route Planning
+
+The backend includes A* path planning support.
+
+It can:
+- take a start point
+- take a goal point
+- consider blocked zones / no-fly style areas
+- generate a route preview
+- fail safely when a valid route cannot be produced
+
+If a route cannot be found:
+- the planner returns an error
+- the mission should not proceed until corrected
+
+
+2.9 Blocked Zone Awareness
+
+The route planner and map view support blocked zones.
+
+This means the system can visually and logically represent areas the route should avoid.
+
+This is useful for:
+- no-fly areas
+- risk zones
+- competition constraints
+- obstacle region approximation
+
+
+2.10 Mission Actions
+
+The system currently supports backend mission actions for:
+- confirm draft
+- upload mission
+- start mission
+- pause mission
+- return to launch
+
+These are exposed through backend APIs and frontend controls.
+
+
+2.10.1 Mission Item Sync and Download
+
+The platform now supports downloading mission items from the connected vehicle through the MAVLink bridge.
+
+This allows the website to:
+- request the current mission from the vehicle
+- download mission items
+- convert them into the website mission draft format
+- show the downloaded mission in the web editor
+- allow editing and re-upload from the website
+
+
+2.11 Mission Execution State Tracking
+
+The project can track execution state such as:
+- idle
+- draft
+- uploaded
+- active
+- paused
+- RTL
+- completed
+- aborted
+- failsafe
+
+This helps the website represent what stage the mission is in.
+
+
+2.12 Video and AI Event Layer
+
+The frontend has a dedicated Video and AI section.
+
+The system supports:
+- a video feed area
+- AI detection cards
+- QR mission trigger workflow
+- event streaming from backend to frontend
+
+This section is ready for future live camera integration.
+
+
+2.13 YOLO / Detection Event Support
+
+The backend can manage detection event objects and stream them to the frontend.
+
+Detection events can include:
+- detected class name
+- confidence score
+- bounding box
+- frame timestamp
+- stream source
+- optional geotagging
+
+Right now this is scaffolded and simulated, but the architecture is ready for real YOLO output.
+
+
+2.14 Analytics and Logs
+
+The platform can show:
+- mission timeline logs
+- QR scan history
+- system evidence
+- backend state notes
+- operator action history
+
+This is useful for:
+- live monitoring
+- demo explanation
+- judging presentation
+- after-mission review
+
+
+2.15 System Health Monitoring
+
+The system can track operational health indicators such as:
+- backend connection state
+- MAVLink connection state
+- camera connection state
+- YOLO loaded state
+- planner readiness
+- video latency
+- telemetry latency
+- heartbeat age
+- warnings
+
+This gives the operator a quick understanding of whether the stack is healthy.
+
+
+2.16 Onboard and Offboard Mode Awareness
+
+The website supports two operating modes:
+
+- Onboard mode
+  Processing is expected to happen on the Raspberry Pi or onboard stack
+  Wi-Fi dongle is the onboard communication path
+  This is the preferred primary mode
+
+- Offboard mode
+  Processing is expected to happen on the laptop/server side
+  This can be selected directly
+  This can also act as fallback when onboard fails
+
+The dashboard can switch and display this mode.
+
+
+2.16.1 Raspberry Pi + Wi-Fi Dongle Onboard Primary Path
+
+The intended onboard architecture is:
+
+- Raspberry Pi runs onboard compute and control-side processing
+- Wi-Fi dongle provides the onboard network path
+- Onboard path is the first-choice processing path
+- Backend can track whether Raspberry Pi and Wi-Fi dongle are healthy
+
+
+2.16.2 Offboard Fallback Support
+
+The platform is structured to support failover.
+
+If onboard fails because of:
+- Raspberry Pi disconnect
+- Wi-Fi dongle failure
+- onboard pipeline health failure
+
+then offboard can take over if it is available and ready.
+
+This gives the project 3 meaningful runtime pipeline states:
+- onboard-primary
+- offboard-primary
+- offboard-fallback
+
+
+2.17 WebSocket-Based Live Updates
+
+The backend supports live updates through:
+- `/ws/telemetry`
+- `/ws/video-events`
+
+This allows the website to update in near real time without manual refresh.
+
+
+2.18 REST API Mission and System Endpoints
+
+The backend exposes structured APIs for:
+- dashboard bootstrap data
+- system health
+- mission draft fetch
+- manual mission draft creation
+- QR mission import
+- failover mode management
+- onboard status reporting
+- mission confirm
+- mission upload
+- mission start
+- mission pause
+- mission RTL
+- mission logs
+
+So the platform is not hardcoded only to frontend state. It has reusable backend interfaces.
+
+
+2.19 Real Parameter Fetch From Vehicle
+
+The parameter system now supports fetching live values from the connected vehicle for the core parameter set shown in the website.
+
+This means:
+- the UI keeps a core parameter list
+- when MAVLink is connected, the values can be refreshed from the vehicle
+- parameter edits can be pushed back through the bridge
+
+
+==================================================
+3. WHAT THE PROJECT DOES RIGHT NOW
+==================================================
+
+Right now, in the current repo, the project does these things successfully:
+
+- runs a React dashboard
+- runs a FastAPI backend
+- displays a redesigned drone operations UI
+- streams simulated telemetry updates
+- streams simulated detection events
+- supports QR text to coordinate extraction
+- supports multiple QR coordinate formats
+- models Raspberry Pi + Wi-Fi dongle as the onboard primary path
+- models offboard as a fallback-capable processing path
+- creates mission drafts from QR or manual target input
+- generates route previews using A*
+- supports mission download and sync from the connected vehicle
+- supports waypoint editing from the web map section
+- supports live fetch of core parameter values from the vehicle when MAVLink is connected
+- shows blocked zones
+- supports mission state transitions
+- documents startup and workflow
+- passes backend tests
+- builds the frontend successfully
+
+
+==================================================
+4. WHAT IS PARTIALLY IMPLEMENTED
+==================================================
+
+These areas are architected and ready, but still need real hardware or live pipeline connection:
+
+- real MAVLink telemetry ingestion
+- real Mission Planner mirror stream
+- real SIYI A8 Mini live video feed
+- live QR detection from camera frames
+- real YOLO inference from the actual model pipeline
+- real mission upload into autopilot / flight controller
+- true live waypoint synchronization with hardware
+
+So the system logic and UI structure are ready, but some real-world interfaces are still scaffolded.
+
+
+==================================================
+5. WHAT IT DOES NOT FULLY DO YET
+==================================================
+
+The project does not yet fully do these things end-to-end with hardware:
+
+- automatically read QR directly from the live SIYI camera feed
+- display real video stream frames in the frontend from the camera
+- run the actual `.pt` model files on incoming live video in the current integrated workflow
+
+Those are the next hardware-integration steps.
+
+
+==================================================
+6. WHAT IT IS BEST USED FOR RIGHT NOW
+==================================================
+
+Right now this repo is best used for:
+
+- demonstrating the Aerothon control website concept
+- showing the full operator workflow
+- testing mission draft logic
+- testing QR coordinate support
+- testing route planning flow
+- preparing the UI and backend before hardware hookup
+- serving as the base for real Pi / drone integration
+
+
+==================================================
+7. WHAT TO CONNECT NEXT TO MAKE IT FULLY LIVE
+==================================================
+
+To make the project fully operational with hardware, connect:
+
+1. MAVLink telemetry source
+2. Mission Planner mirror stream
+3. SIYI A8 Mini video pipeline
+4. QR detection from live frames
+5. YOLO inference from actual models
+6. mission upload bridge to autopilot
+7. live state synchronization between drone and dashboard
+
+
+==================================================
+8. SIMPLE ONE-PARAGRAPH SUMMARY
+==================================================
+
+This project is a full drone operations website architecture for Aerothon. It can already show telemetry, mission state, route previews, blocked zones, QR-based target drafting, detection events, logs, and operator controls through a React frontend and FastAPI backend. It already supports many coordinate QR formats and a draft-first mission workflow. What remains is connecting the real drone, Mission Planner, SIYI camera, and YOLO live pipeline so the existing system becomes fully hardware-driven instead of partially simulated.
+
+
+END OF CAPABILITIES FILE

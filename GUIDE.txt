@@ -1,0 +1,483 @@
+AEROTHON DRONE PLATFORM
+HOW IT WORKS, WORKFLOW, STARTUP, AND USAGE GUIDE
+
+==================================================
+1. WHAT THIS PROJECT IS
+==================================================
+
+This project is a browser-based ground control website for an Aerothon drone setup.
+
+It is designed to show:
+- Drone telemetry
+- Mission Planner style live status
+- Waypoints and route preview
+- QR-based latitude/longitude mission drafting
+- YOLO / CV detection events
+- Logs and analytics
+- Onboard and offboard processing mode
+
+This project is split into 2 main parts:
+
+1. Frontend
+- Built with React + TypeScript
+- Shows the dashboard in the browser
+- Path: frontend/
+
+2. Backend
+- Built with FastAPI + Python
+- Handles telemetry, QR mission drafting, mission actions, AI event streaming, and system health
+- Path: backend/
+
+3. Onboard processing path
+- Raspberry Pi is the onboard compute unit
+- Wi-Fi dongle is the onboard communication path
+- Onboard processing is intended to be the primary path
+- If onboard path fails, offboard processing can take over when failover is enabled
+
+
+==================================================
+2. HIGH LEVEL ARCHITECTURE
+==================================================
+
+Real flow:
+
+Raspberry Pi / Drone Systems
+-> sends telemetry, video, QR results, AI results
+-> backend receives and normalizes data
+-> backend exposes REST APIs + WebSockets
+-> React frontend displays everything live in the website
+
+Current repo status:
+
+- Frontend is fully redesigned and ready
+- Backend API structure is ready
+- Mission flow structure is ready
+- QR import flow is ready
+- A* planning structure is ready
+- Live hardware integration is currently represented by simulated / scaffolded data until real Pi, SIYI camera, MAVLink, and Mission Planner are connected
+- Intended execution architecture:
+  Raspberry Pi + Wi-Fi dongle = onboard primary path
+  Laptop/server backend = offboard primary or offboard fallback path
+
+
+==================================================
+3. HOW THE SYSTEM WORKS
+==================================================
+
+3.1 Frontend
+
+The frontend is the operator dashboard.
+
+Main sections:
+
+- Mission Control
+  Shows battery, GPS, flight mode, mission progress, link quality, and action buttons.
+
+- Map and Waypoints
+  Shows route preview, vehicle position, home point, target point, and blocked zones.
+
+- Video and AI
+  Shows simulated video panel, YOLO detection cards, and QR mission import trigger.
+
+- Telemetry and Mission Planner Mirror
+  Shows normalized live drone data in a readable table.
+
+- Logs and Analytics
+  Shows mission timeline, QR scan history, and system evidence.
+
+
+3.2 Backend
+
+The backend is the bridge between drone systems and the website.
+
+It does these jobs:
+
+- Stores and broadcasts telemetry
+- Creates mission drafts
+- Accepts QR input and converts it into candidate coordinates
+- Plans preview routes using A*
+- Manages mission actions like confirm, upload, start, pause, and RTL
+- Streams telemetry updates through WebSockets
+- Streams video / AI events through WebSockets
+- Tracks onboard/offboard processing mode
+- Tracks failover readiness and active pipeline state
+
+
+3.2.1 Onboard / Offboard / Fallback Design
+
+The project is designed around 3 practical runtime states:
+
+- onboard-primary
+  Raspberry Pi + Wi-Fi dongle path is healthy and active
+
+- offboard-primary
+  Operator intentionally chooses offboard processing on the laptop/server
+
+- offboard-fallback
+  Onboard processing fails and the system falls back to offboard processing
+
+Typical onboard fail conditions:
+- Raspberry Pi disconnects
+- Wi-Fi dongle link drops
+- onboard pipeline health becomes bad
+
+If failover mode is auto and offboard is ready:
+- system can move from onboard-primary to offboard-fallback
+
+
+3.3 QR Mission Flow
+
+The QR system is "draft first, confirm second".
+
+Flow:
+
+1. QR contains coordinates like:
+   TARGET=13.0875,80.2765
+   It also supports these common formats:
+   - 13.0875,80.2765
+   - 13.0875 80.2765
+   - TARGET=13.0875,80.2765
+   - COORDS:13.0875,80.2765
+   - LAT:13.0875 LON:80.2765
+   - LATITUDE=13.0875 LONGITUDE=80.2765
+   - geo:13.0875,80.2765
+   - https://maps.google.com/?q=13.0875,80.2765
+   - {"lat":13.0875,"lon":80.2765}
+   - {"target":{"latitude":13.0875,"longitude":80.2765}}
+
+2. Backend reads the QR value
+
+3. Backend extracts latitude and longitude
+
+4. Backend creates a mission draft automatically
+
+5. Backend plans a preview route
+
+6. Frontend shows the route and waypoint list
+
+7. Operator confirms the draft
+
+8. Operator uploads the mission
+
+9. Mission can then be started
+
+This is safer than directly pushing scanned coordinates into a live mission without review.
+
+
+3.4 A* Path Planning
+
+The planner takes:
+
+- Home location
+- Target location
+- Blocked / no-fly zones
+
+Then it tries to generate a safe route preview.
+
+If a route is possible:
+- It is shown on the dashboard map
+
+If a route is not possible:
+- The backend returns a planning error
+- Mission creation should be stopped until a valid route is available
+
+
+3.5 Telemetry Flow
+
+Telemetry data includes:
+
+- Latitude
+- Longitude
+- Altitude
+- Speed
+- Heading
+- Roll
+- Pitch
+- Battery
+- GPS fix
+- Satellite count
+- Armed state
+- Flight mode
+- Mission status
+
+The backend sends this to the frontend using:
+- WebSocket /ws/telemetry
+
+
+3.6 Video / AI Event Flow
+
+Detection and QR related events are sent through:
+- WebSocket /ws/video-events
+
+This is used for:
+- YOLO detection updates
+- QR scan events
+- Future camera and AI stream events
+
+
+==================================================
+4. MAIN FILES YOU SHOULD KNOW
+==================================================
+
+Frontend:
+
+- frontend/src/App.tsx
+  Main dashboard composition
+
+- frontend/src/hooks/useDashboardState.ts
+  Main frontend state and backend communication
+
+- frontend/src/sections/
+  UI sections of the dashboard
+
+Backend:
+
+- backend/app/main.py
+  Main FastAPI app and routes
+
+- backend/app/contracts.py
+  Shared backend data structures
+
+- backend/app/services/mission.py
+  Mission draft and mission action logic
+
+- backend/app/services/qr.py
+  QR parsing logic
+
+- backend/app/services/planner.py
+  A* route planning logic
+
+- backend/app/services/telemetry.py
+  Telemetry state and simulated updates
+
+- backend/app/services/vision.py
+  Detection event generation
+
+
+==================================================
+5. HOW TO START THE PROJECT
+==================================================
+
+5.1 Backend start
+
+From project root:
+
+1. Create virtual environment:
+   python3 -m venv .venv
+
+2. Activate it:
+   source .venv/bin/activate
+
+3. Install backend packages:
+   pip install -r requirements.txt
+
+4. Start backend:
+   python3 -m uvicorn backend.app.main:app
+
+Expected backend:
+- Runs on a local backend address such as `http://127.0.0.1:8000`
+
+
+5.2 Frontend start
+
+Open a new terminal:
+
+1. Go to frontend:
+   cd frontend
+
+2. Install frontend packages:
+   npm install
+
+3. Start frontend:
+   npm run dev
+
+Expected frontend:
+- Runs on a local frontend address such as `http://127.0.0.1:5173`
+
+
+==================================================
+6. HOW TO USE THE WEBSITE
+==================================================
+
+Step 1
+- Start backend
+- Start frontend
+- Open the frontend URL in browser
+
+Step 2
+- Check top status badges
+- Confirm telemetry and video channels are connected or at least loaded
+- Check whether the active pipeline is onboard-primary, offboard-primary, or offboard-fallback
+
+Step 3
+- Review Mission Control section
+- Check battery, GPS, mode, link quality, mission status, Raspberry Pi status, and Wi-Fi dongle status
+
+Step 4
+- Review Map and Waypoints
+- Confirm home point, route preview, target point, and blocked zones
+
+Step 5
+- Use QR input in Video and AI section
+- Enter a QR-style coordinate string
+- Example:
+  TARGET=13.0875,80.2765
+
+Step 6
+- Click the QR import action
+- The system should create a mission draft
+- Route preview should appear
+- Waypoints should update
+
+Step 7
+- Click Confirm Draft
+- Then click Upload Mission
+- Then click Start Mission
+
+Step 8
+- If needed, click Pause
+- If needed, click Return To Launch
+
+Step 9
+- Monitor telemetry and analytics throughout the mission
+
+
+==================================================
+7. NORMAL OPERATOR WORKFLOW
+==================================================
+
+Typical demo workflow:
+
+1. Power on drone systems
+2. Start Pi-side services
+3. Start backend
+4. Start frontend
+5. Verify Raspberry Pi is connected
+6. Verify Wi-Fi dongle is active
+7. Verify telemetry is visible
+8. Verify camera / AI feed path is available
+9. Confirm onboard or offboard mode
+10. Confirm failover mode and offboard readiness
+11. Scan or enter QR target coordinates
+12. Review auto-created mission draft
+13. Confirm route and waypoints
+14. Upload mission
+15. Start mission
+16. Monitor live status and detections
+17. Pause or RTL if required
+18. Review logs after mission
+
+
+==================================================
+8. ONBOARD VS OFFBOARD MODE
+==================================================
+
+Onboard mode:
+- Pi handles YOLO and A* locally
+- Website mainly receives results and status
+- Wi-Fi dongle is the onboard communication path
+- This is the primary preferred processing path
+
+Offboard mode:
+- Pi sends data to backend/laptop
+- Backend/laptop handles more processing
+- This can also become the fallback path if onboard processing fails
+
+Why this matters:
+- Onboard mode may reduce network dependency
+- Offboard mode may allow heavier computation on a laptop
+- Auto failover helps maintain continuity if the onboard path breaks
+
+
+==================================================
+9. CURRENT LIMITATION
+==================================================
+
+The codebase is ready for the architecture, and the main control website is working, but some hardware-specific integrations are still placeholders.
+
+Not yet fully connected to real hardware:
+
+- Real SIYI A8 Mini video ingestion
+- Real YOLO model pipeline on live frames
+- Real QR detection from camera frames
+- Full live end-to-end camera-to-detection-to-map pipeline
+
+Right now the app demonstrates:
+- Correct website structure
+- Correct backend structure
+- Correct mission workflow
+- Correct QR draft-first flow
+- Correct telemetry / AI dashboard design
+- MAVLink bridge-based website control path
+- Mission sync/download from connected vehicle
+- Waypoint editing from the web map section
+- Core parameter fetch from the vehicle when MAVLink is connected
+
+
+==================================================
+10. WHAT TO CONNECT NEXT FOR REAL HARDWARE
+==================================================
+
+To make it fully live, next work should connect:
+
+1. SIYI A8 Mini stream
+- Add real video ingestion pipeline
+- Feed video into frontend and/or CV service
+
+2. YOLO inference
+- Load actual model and run detections on camera frames
+
+3. QR frame scanning
+- Detect QR directly from live video frames
+
+4. Deep parameter sync
+- Expand from core parameter fetch to wider vehicle parameter coverage
+
+5. Advanced mission editing
+- Add richer map tooling such as drag handles, delete/insert controls, and mission overlays
+
+
+==================================================
+11. QUICK COMMAND SUMMARY
+==================================================
+
+Project root:
+
+- python3 -m venv .venv
+- source .venv/bin/activate
+- pip install -r requirements.txt
+- python3 -m uvicorn backend.app.main:app
+
+Frontend:
+
+- cd frontend
+- npm install
+- npm run dev
+
+Testing:
+
+- pytest -q
+
+Frontend production build:
+
+- cd frontend
+- npm run build
+
+
+==================================================
+12. SHORT SIMPLE EXPLANATION
+==================================================
+
+In simple words:
+
+- The website is the control dashboard
+- The backend is the bridge
+- The Pi/drone side is the data source
+- QR gives target coordinates
+- Backend makes a mission draft
+- Operator confirms it
+- Mission is uploaded and started
+- Website keeps showing telemetry, detections, and logs
+
+
+END OF GUIDE
