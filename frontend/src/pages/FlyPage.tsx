@@ -39,7 +39,7 @@ export default function FlyPage({ live, config }: { live: LiveData; config: Conf
           </div>
         </div>
         <div className="panel"><TelemetryGrid st={st} /></div>
-        <Actions st={st} config={config} />
+        <Actions live={live} config={config} />
         <div className="panel events-mini">
           <h4>Recent events</h4>
           {live.events.slice(-8).reverse().map((e) => (

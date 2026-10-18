@@ -129,6 +129,8 @@ class Runtime:
         g = geo.evaluate_position(v["lat"] if snap["fresh"]["position_valid"] else None, v["lon"], fence)
         clock = self.clock.status()
         warnings = compute_warnings(v, snap["fresh"], self.thresholds, snap["link"]["connected"], g, clock)
+        if self.s.mode == "offline":  # no flight controller by design: not an alarm
+            warnings = [w for w in warnings if w["code"] != "no_link"]
         home_dist = None
         if snap["fresh"]["position_valid"] and v["home_lat"] is not None:
             home_dist = round(geo.haversine_m(v["lat"], v["lon"], v["home_lat"], v["home_lon"]), 1)

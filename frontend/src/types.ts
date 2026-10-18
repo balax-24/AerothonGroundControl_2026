@@ -69,8 +69,55 @@ export interface Transfer {
   retries: number;
 }
 
+export type ConnState = "CONNECTED" | "CONNECTING" | "DEGRADED" | "DISCONNECTED" | "RETRYING" | "SIMULATED" | "ERROR";
+
+export interface Subsystem {
+  name: string;
+  label: string;
+  state: ConnState;
+  detail: string;
+  category: string;
+  causes: string[];
+  info: Record<string, any>;
+  enabled: boolean;
+  actionable: boolean;
+  kind: string;
+  last_ok: number | null;
+  last_data: number | null;
+  last_attempt: number | null;
+  last_change: number;
+  attempts: number;
+  failures: number;
+  retrying: boolean;
+  next_retry_in: number | null;
+  /** browser side: true when this is the last known value because the backend is unreachable */
+  stale?: boolean;
+  /** browser side: subsystem measured by the browser itself */
+  local?: boolean;
+}
+
+export interface CopyInfo { how: string; at: number; count: number; link_epoch: number; source: string; current_link: boolean }
+
+export interface ConnectionInfo {
+  pi_host: string;
+  pi_ssh_port: number;
+  pi_gcs_port: number;
+  retry_base_s: number;
+  retry_max_s: number;
+  health_interval_s: number;
+  mavlink_connection: string;
+  mavlink_baud: number;
+  mavlink_port: string;
+  camera_mode: string;
+  camera_source: string;
+  camera_stream_path: string;
+  camera_off_reason: string;
+  gimbal: string;
+}
+
 export interface CameraStatus {
   mode: string;
+  off_reason?: string;
   simulated_source: boolean;
   external_url: string;
   video: { ok: boolean; frame_age: number | null; error: string; frames: number; restarts: number; clients: number; source: string } | null;
@@ -90,9 +137,10 @@ export interface CameraStatus {
 }
 
 export interface Status {
-  source: "LIVE" | "SITL" | "SIMULATED";
+  source: "LIVE" | "SITL" | "SIMULATED" | "OFFLINE";
   mode: string;
-  link: { connected: boolean; port: string; error: string; rx_rate: number; rx_count: number; loss_pct: number; reconnects: number; tlog: string | null };
+  link: { connected: boolean; port: string; error: string; rx_rate: number; rx_count: number; loss_pct: number; reconnects: number;
+    epoch: number; phase: string; attempts: number; failures: number; last_rx: number | null; next_retry_in: number | null; tlog: string | null };
   vehicle: Vehicle;
   fresh: Fresh;
   now: number;
@@ -106,6 +154,10 @@ export interface Status {
   camera: CameraStatus;
   params: { state: string; received: number; total: number; message: string };
   commands_enabled: boolean;
+  session_id: string;
+  role: "pi" | "laptop";
+  connections: Subsystem[];
+  vehicle_copies: Record<string, CopyInfo>;
 }
 
 export interface EventItem {
@@ -169,6 +221,9 @@ export interface Config {
   modes: string[];
   commands: Record<string, { name: string; position: boolean; params: string[] }>;
   sim_home: number[];
+  role: "pi" | "laptop";
+  mode_switch_allowed: boolean;
+  connection: ConnectionInfo;
 }
 
 export interface Validation {

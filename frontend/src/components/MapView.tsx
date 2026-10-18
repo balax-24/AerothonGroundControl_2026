@@ -85,6 +85,14 @@ export default function MapView(p: Props) {
     try { localStorage.setItem("gcs_tiles", tileSrc); } catch { /* ignore */ }
   }, [tileSrc]);
 
+  // Retry from the Map tiles notification / connection panel: reload tiles that failed
+  useEffect(() => {
+    const h = () => { setTileErrors(0); layers.current.tiles?.redraw(); };
+    window.addEventListener("gcs:tiles-retry", h);
+    window.addEventListener("online", h);
+    return () => { window.removeEventListener("gcs:tiles-retry", h); window.removeEventListener("online", h); };
+  }, []);
+
   // breadcrumb track (incremental)
   useEffect(() => {
     let stop = false;
@@ -224,7 +232,7 @@ export default function MapView(p: Props) {
       <div className="map-overlay tl">
         <span className={`pill ${posCls}`}>{posText}</span>
         {p.status?.source && <span className={`pill src-${p.status.source}`}>{p.status.source}</span>}
-        {tileErrors > 3 && <span className="pill warn">Map tiles unavailable (offline / not cached)</span>}
+        {tileErrors > 3 && <span className="pill warn" role="status">Map tiles unavailable (offline / not cached). Telemetry, track and planning still work.</span>}
       </div>
       <div className="map-overlay tr col">
         <select value={tileSrc} onChange={(e) => setTileSrc(e.target.value)} title="Map imagery">

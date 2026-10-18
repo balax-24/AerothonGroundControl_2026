@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, withToken } from "../api";
 import type { Status } from "../types";
 import { useToast } from "./Confirm";
+import { useVisionState } from "./Connections";
 import { Box, loadPersonModel, QrHit, scanQr } from "./vision";
 
 const TRACK_MAX = 20;      // % gimbal speed cap while tracking (same as pi_manual.py)
@@ -26,6 +27,7 @@ export default function CameraPanel({ st, full = false }: { st: Status | null; f
   const [zoom, setZoom] = useState(1);
   const [obs, setObs] = useState("");
   const lastSeen = useRef(0);
+  const visionReady = useVisionState().state === "CONNECTED";
   const lastQr = useRef<Record<string, number>>({});
   const cam = st?.camera;
   const g = cam?.gimbal;
@@ -38,6 +40,14 @@ export default function CameraPanel({ st, full = false }: { st: Status | null; f
     try { await api("/api/camera/reconnect", { body: {} }); } catch { /* status shows it */ }
     setTimeout(() => setNonce((n) => n + 1), 1500);
   };
+
+  // when the relay recovers, reload the browser stream once (video comes back without a click)
+  const relayOk = !!cam?.video?.ok;
+  const prevOk = useRef(relayOk);
+  useEffect(() => {
+    if (relayOk && !prevOk.current) { setImgError(false); setNonce((n) => n + 1); }
+    prevOk.current = relayOk;
+  }, [relayOk]);
 
   // auto-retry the browser stream if it errors while the relay reports frames
   useEffect(() => {
@@ -70,9 +80,9 @@ export default function CameraPanel({ st, full = false }: { st: Status | null; f
         setTimeout(loop, 180);
       };
       loop();
-    }).catch(() => setModelState("unavailable (needs internet for TF.js)"));
+    }).catch(() => setModelState("unavailable: needs internet for TF.js. Raw video still works"));
     return () => { stop = true; };
-  }, [detectOn]);
+  }, [detectOn, visionReady]);
 
   // ---- QR loop
   useEffect(() => {
@@ -234,7 +244,7 @@ export default function CameraPanel({ st, full = false }: { st: Status | null; f
 
   let overlay = "";
   if (!cam) overlay = "Waiting for backend…";
-  else if (cam.mode === "off") overlay = "Camera disabled (CAMERA_MODE=off)";
+  else if (cam.mode === "off") overlay = `Camera not available here: ${cam.off_reason || "CAMERA_MODE=off"}`;
   else if (builtin && !cam.video?.ok) overlay = `No video: ${cam.video?.error || "waiting for stream"}`;
   else if (imgError) overlay = "Browser lost the stream, retrying…";
   else if (!loaded) overlay = "Loading video…";

@@ -1,9 +1,14 @@
 import { useState } from "react";
-import { api } from "../api";
-import type { Config, Status } from "../types";
+import { api, ApiError, LiveData } from "../api";
+import type { Config } from "../types";
 import { useConfirm, useToast } from "./Confirm";
+import { commandReadiness, useSubsystems } from "./Connections";
 
-export default function Actions({ st, config }: { st: Status | null; config: Config | null }) {
+const newNonce = () => (crypto as any).randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+export default function Actions({ live, config }: { live: LiveData; config: Config | null }) {
+  const st = live.status;
+  const subs = useSubsystems(live);
   const confirm = useConfirm();
   const toast = useToast();
   const [mode, setMode] = useState("LOITER");
@@ -12,19 +17,23 @@ export default function Actions({ st, config }: { st: Status | null; config: Con
   const [pwm, setPwm] = useState(1900);
   const [busy, setBusy] = useState(false);
   const enabled = !!config?.commands_enabled;
-  const hb = !!st?.fresh.heartbeat_ok;
+  const ready = commandReadiness(live, subs);
   const v = st?.vehicle;
 
   const run = async (body: Record<string, unknown>, opts: { title: string; typed?: string; body?: string; danger?: boolean }) => {
+    // Bind the confirmation to what the operator saw: if the backend restarts, the data source changes or the
+    // MAVLink link re-opens before they press Confirm, the backend refuses it. Nothing is ever re-sent automatically.
+    const guard = { session_id: st?.session_id, link_epoch: st?.link.epoch, nonce: newNonce() };
     const ok = await confirm({ title: opts.title, typed: opts.typed, danger: opts.danger ?? true,
       body: <><p>{opts.body}</p><p className="muted">Source: <b>{st?.source}</b>. Vehicle: {v?.mode ?? "?"}, {v?.armed ? "ARMED" : "disarmed"}. Keep the RC transmitter ready to take over.</p></> });
     if (!ok) return;
     setBusy(true);
     try {
-      const r = await api<{ ok: boolean; result: string; message?: string }>("/api/vehicle/command", { body: { ...body, confirm: true } });
+      const r = await api<{ ok: boolean; result: string; message?: string }>("/api/vehicle/command", { body: { ...body, confirm: true, ...guard }, timeoutMs: 15000 });
       toast(r.ok ? "ok" : "err", `${opts.title}: ${r.result}${r.message ? ` (${r.message})` : ""}`);
     } catch (e: any) {
-      toast("err", e.message);
+      // No automatic retry of a flight command, ever: the operator decides after checking the vehicle.
+      toast("err", e instanceof ApiError && e.status === 0 ? `${opts.title}: not confirmed (${e.message}). Check the vehicle state before trying again.` : e.message);
     } finally {
       setBusy(false);
     }
@@ -39,8 +48,8 @@ export default function Actions({ st, config }: { st: Status | null; config: Con
     <div className="panel actions">
       <h4>Vehicle actions</h4>
       {!enabled && <p className="notice">Commands are disabled (ALLOW_VEHICLE_COMMANDS=false). Telemetry, planning and uploads still work.</p>}
-      {enabled && !hb && <p className="notice bad">No current heartbeat: commands unavailable.</p>}
-      <fieldset disabled={!enabled || !hb || busy}>
+      {enabled && !ready.ok && <p className="notice bad" role="status">{ready.reason}</p>}
+      <fieldset disabled={!enabled || !ready.ok || busy}>
         <div className="row wrap gap">
           <button className="btn-danger" onClick={() => run({ action: "arm" }, { title: "Arm motors", typed: "ARM", body: "Motors will spin. Propellers clear? Area clear? ArduPilot pre-arm checks still apply." })}>Arm</button>
           <button onClick={() => run({ action: "disarm" }, { title: "Disarm", body: "ArduPilot refuses disarm in flight (no force-disarm is ever sent)." })}>Disarm</button>

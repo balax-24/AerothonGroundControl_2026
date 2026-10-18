@@ -48,25 +48,5 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
 export const useConfirm = () => useContext(Ctx);
 
-// Lightweight toast notifications
-type Toast = { id: number; kind: "ok" | "err" | "info"; text: string };
-const ToastCtx = createContext<(kind: Toast["kind"], text: string) => void>(() => undefined);
-
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((kind: Toast["kind"], text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-4), { id, kind, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "err" ? 8000 : 4000);
-  }, []);
-  return (
-    <ToastCtx.Provider value={push}>
-      {children}
-      <div className="toasts">
-        {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>{t.text}</div>)}
-      </div>
-    </ToastCtx.Provider>
-  );
-}
-
-export const useToast = () => useContext(ToastCtx);
+// Toasts now come from the shared notification manager (../notify.tsx).
+export { useToast } from "../notify";

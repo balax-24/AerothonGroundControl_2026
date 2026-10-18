@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, token, useLive } from "./api";
-import { ConfirmProvider, ToastProvider } from "./components/Confirm";
+import { ConfirmProvider } from "./components/Confirm";
+import { ConnectionWatcher } from "./components/Connections";
+import { NotificationProvider } from "./notify";
 import TopBar, { Page, PAGES } from "./components/TopBar";
 import FlyPage from "./pages/FlyPage";
 import { CameraPage, LogsPage, PreflightPage, SettingsPage, SystemPage } from "./pages/OtherPages";
@@ -18,6 +20,12 @@ export default function App() {
   const reload = useCallback(() => { api<Config>("/api/config").then(setConfig).catch(() => undefined); }, []);
   useEffect(() => { reload(); }, [reload]);
   useEffect(() => { if (live.ws === "open" && !config) reload(); }, [live.ws, config, reload]);
+  // an explicit data-source switch (OFFLINE <-> SIMULATED) or a backend restart: refresh the config
+  useEffect(() => { if (live.status?.source && config && live.status.source !== config.source) reload(); }, [live.status?.source, live.status?.session_id]); // eslint-disable-line
+  const goSettings = useCallback(() => {
+    setPage("Settings");
+    window.setTimeout(() => document.getElementById("connections")?.scrollIntoView({ behavior: "smooth" }), 50);
+  }, []); // eslint-disable-line
 
   if (!token || live.ws === "unauthorized") {
     return (
@@ -30,11 +38,13 @@ export default function App() {
   }
 
   const sim = live.status?.source === "SIMULATED";
+  const offline = live.status?.source === "OFFLINE";
   return (
-    <ToastProvider>
+    <NotificationProvider>
       <ConfirmProvider>
+        <ConnectionWatcher live={live} config={config} goSettings={goSettings} />
         <div className={`app ${sim ? "is-sim" : ""} src-bg-${live.status?.source ?? "none"}`}>
-          <TopBar live={live} page={page} setPage={setPage} />
+          <TopBar live={live} page={page} setPage={setPage} goSettings={goSettings} />
           <main>
             {page === "Fly" && <FlyPage live={live} config={config} />}
             {page === "Plan" && <PlanPage live={live} config={config} />}
@@ -42,11 +52,12 @@ export default function App() {
             {page === "Preflight" && <PreflightPage live={live} config={config} />}
             {page === "System" && <SystemPage live={live} config={config} />}
             {page === "Logs" && <LogsPage live={live} />}
-            {page === "Settings" && <SettingsPage config={config} reload={reload} />}
+            {page === "Settings" && <SettingsPage live={live} config={config} reload={reload} />}
           </main>
           {sim && <div className="sim-banner">SIMULATED DATA · not from the real aircraft</div>}
+          {offline && <div className="offline-banner">OFFLINE · planning, saved missions and logs only · no flight controller connected</div>}
         </div>
       </ConfirmProvider>
-    </ToastProvider>
+    </NotificationProvider>
   );
 }

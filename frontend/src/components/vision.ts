@@ -9,6 +9,21 @@ export interface QrHit { value: string; box: [number, number, number, number] | 
 
 let modelPromise: Promise<any> | null = null;
 
+/** Detector health for the connection panel. It is separate from the video: when the
+ *  detector cannot load, the raw video keeps working and detection shows as unavailable. */
+export interface VisionState { state: "DISCONNECTED" | "CONNECTING" | "CONNECTED" | "ERROR" | "RETRYING"; detail: string; requested: boolean;
+  lastOk: number | null; attempts: number; failures: number }
+let vision: VisionState = { state: "DISCONNECTED", detail: "Off until person detection is switched on", requested: false, lastOk: null, attempts: 0, failures: 0 };
+const visionListeners = new Set<(v: VisionState) => void>();
+const setVision = (patch: Partial<VisionState>) => { vision = { ...vision, ...patch }; visionListeners.forEach((f) => f(vision)); };
+export const getVision = () => vision;
+export function subscribeVision(fn: (v: VisionState) => void): () => void { visionListeners.add(fn); return () => { visionListeners.delete(fn); }; }
+
+/** Operator Retry for the detector: one bounded attempt, real result. */
+export async function retryPersonModel(): Promise<boolean> {
+  try { await loadPersonModel(); return true; } catch { return false; }
+}
+
 function loadScript(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) return resolve();
@@ -21,15 +36,32 @@ function loadScript(src: string): Promise<void> {
   });
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+    p.then((v) => { window.clearTimeout(t); resolve(v); }, (e) => { window.clearTimeout(t); reject(e); });
+  });
+}
+
 export function loadPersonModel(): Promise<any> {
   if (!modelPromise) {
-    modelPromise = (async () => {
+    setVision({ requested: true, state: vision.failures ? "RETRYING" : "CONNECTING", detail: "Loading the person detector…", attempts: vision.attempts + 1 });
+    modelPromise = withTimeout((async () => {
       await loadScript("https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js");
       await loadScript("https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js");
       const w = window as any;
       if (!w.cocoSsd) throw new Error("COCO-SSD unavailable");
       return w.cocoSsd.load({ base: "lite_mobilenet_v2" });
-    })().catch((e) => { modelPromise = null; throw e; });
+    })(), 45000, "Loading the detector").then((m) => {
+      setVision({ state: "CONNECTED", detail: "Person detector ready (runs in this browser)", lastOk: Date.now(), failures: 0 });
+      return m;
+    }).catch((e) => {
+      modelPromise = null;
+      // allow the next attempt to re-add the CDN scripts
+      document.querySelectorAll('script[src*="tensorflow"]').forEach((n) => { if (!(window as any).cocoSsd) n.remove(); });
+      setVision({ state: "ERROR", detail: `Detector unavailable: ${e?.message ?? e}. The raw video still works. Needs internet for TF.js.`, failures: vision.failures + 1 });
+      throw e;
+    });
   }
   return modelPromise;
 }

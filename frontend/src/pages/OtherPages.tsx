@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, download, fmt, fmtBytes, LiveData, withToken } from "../api";
 import CameraPanel from "../components/CameraPanel";
+import ConnectionPanel from "../components/ConnectionPanel";
 import { useConfirm, useToast } from "../components/Confirm";
 import type { Config } from "../types";
 
@@ -260,12 +261,11 @@ export function LogsPage({ live }: { live: LiveData }) {
 }
 
 // ---------------------------------------------------------------- Settings
-export function SettingsPage({ config, reload }: { config: Config | null; reload: () => void }) {
+export function SettingsPage({ live, config, reload }: { live: LiveData; config: Config | null; reload: () => void }) {
   const toast = useToast();
   const [th, setTh] = useState<Record<string, number>>({});
   const [lim, setLim] = useState<Record<string, number>>({});
   useEffect(() => { if (config) { setTh(config.thresholds); setLim(config.limits); } }, [config]);
-  if (!config) return <div className="panel">Loading…</div>;
   const LABELS: Record<string, string> = {
     battery_low_v: "Battery low (V)", battery_critical_v: "Battery critical (V)", battery_low_pct: "Battery low (%)",
     battery_critical_pct: "Battery critical (%)", min_satellites: "Minimum satellites", max_hdop: "Maximum HDOP",
@@ -280,8 +280,15 @@ export function SettingsPage({ config, reload }: { config: Config | null; reload
       toast("ok", "Saved"); reload();
     } catch (e: any) { toast("err", e.message); }
   };
+  if (!config) return (
+    <div className="page-grid">
+      <ConnectionPanel live={live} config={config} reload={reload} />
+      <section className="panel"><h4>Thresholds and limits</h4><p className="muted">Shown when the GCS backend answers. Connection settings above work offline.</p></section>
+    </div>
+  );
   return (
     <div className="page-grid">
+      <ConnectionPanel live={live} config={config} reload={reload} />
       <section className="panel">
         <h4>Warning thresholds</h4>
         <p className="small muted">Operator defaults, not validated competition limits. Set them for your battery and field.</p>

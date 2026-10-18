@@ -2,8 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, download, LiveData } from "../api";
 import { useConfirm, useToast } from "../components/Confirm";
 import MapView, { EditMode } from "../components/MapView";
-import type { Config, MissionItem, Plan, Validation } from "../types";
+import type { Config, CopyInfo, MissionItem, Plan, Validation } from "../types";
 import { emptyPlan } from "../types";
+
+// Mission edits are saved in this browser on every change, so a backend or network failure never loses them.
+// "Saved locally" (browser), "synced" (GCS backend) and "on vehicle" (acknowledged by the flight controller)
+// are three different things and are shown separately.
+const DRAFT_KEY = "gcs_plan_draft_v1";
+interface Draft { plan: Plan; savedAt: number; synced: boolean; syncedAt: number | null }
+const readDraft = (): Draft | null => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null"); } catch { return null; } };
+const writeDraft = (d: Draft) => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); return true; } catch { return false; } };
+
+const sameItems = (a: MissionItem[], b: MissionItem[]) => a.length === b.length && a.every((x, i) =>
+  x.command === b[i].command && Math.abs(x.lat - b[i].lat) < 1e-6 && Math.abs(x.lon - b[i].lon) < 1e-6 && Math.abs(x.alt - b[i].alt) < 0.05
+  && Math.abs(x.param1 - b[i].param1) < 1e-3 && Math.abs(x.param2 - b[i].param2) < 1e-3);
 
 const newItem = (command: number, lat = 0, lon = 0, alt = 10): MissionItem => ({
   command, frame: 3, param1: 0, param2: 0, param3: 0, param4: 0, lat, lon, alt, autocontinue: 1, label: "",
@@ -26,6 +38,8 @@ export default function PlanPage({ live, config }: { live: LiveData; config: Con
   const [vehicle, setVehicle] = useState<any>(null);
   const [tpl, setTpl] = useState({ heading_deg: 0, corridor_start_m: 10, corridor_length_m: 30, delivery_offset_m: 15, payload_servo: 9, release_pwm: 1900 });
   const loaded = useRef(false);
+  const [draftInfo, setDraftInfo] = useState<{ savedAt: number | null; synced: boolean; syncedAt: number | null; local: boolean }>(
+    () => { const d = readDraft(); return { savedAt: d?.savedAt ?? null, synced: d?.synced ?? true, syncedAt: d?.syncedAt ?? null, local: true }; });
   const commands = config?.commands ?? {};
   const transfer = live.transfer;
 
@@ -39,22 +53,52 @@ export default function PlanPage({ live, config }: { live: LiveData; config: Con
 
   const undo = () => setHistory((h) => { if (!h.length) return h; setPlanRaw(h[h.length - 1]); return h.slice(0, -1); });
 
-  // load working plan + file list
+  // load: an unsynced browser draft wins (it holds edits the backend never received); otherwise the backend copy
   useEffect(() => {
-    api<Plan>("/api/mission/active").then((p) => { setPlanRaw({ ...emptyPlan(), ...p }); loaded.current = true; }).catch(() => (loaded.current = true));
+    const d = readDraft();
+    if (d?.plan) setPlanRaw({ ...emptyPlan(), ...d.plan });
+    api<Plan>("/api/mission/active").then((p) => {
+      if (d && !d.synced) toast("info", "Restored your mission draft from this browser (it had not reached the GCS backend yet)");
+      else setPlanRaw({ ...emptyPlan(), ...p });
+      loaded.current = true;
+    }).catch(() => {
+      loaded.current = true;
+      if (d?.plan) toast("info", "GCS backend unreachable: editing your draft saved in this browser");
+    });
     refreshFiles();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const refreshFiles = () => api("/api/mission/files").then(setFiles).catch(() => undefined);
 
-  // persist + validate (debounced)
+  // persist (browser first, then backend) + validate, debounced
+  const backendUp = live.ws === "open";
   useEffect(() => {
     if (!loaded.current) return;
     const t = setTimeout(() => {
-      api("/api/mission/active", { method: "PUT", body: plan }).catch(() => undefined);
-      api<Validation>("/api/mission/validate", { body: plan }).then(setVal).catch(() => undefined);
+      const savedAt = Date.now();
+      const local = writeDraft({ plan, savedAt, synced: false, syncedAt: draftInfo.syncedAt });
+      setDraftInfo((i) => ({ ...i, savedAt, synced: false, local }));
+      api("/api/mission/active", { method: "PUT", body: plan, timeoutMs: 8000 }).then(() => {
+        const syncedAt = Date.now();
+        writeDraft({ plan, savedAt, synced: true, syncedAt });
+        setDraftInfo((i) => ({ ...i, synced: true, syncedAt }));
+      }).catch(() => undefined);
+      api<Validation>("/api/mission/validate", { body: plan, timeoutMs: 8000 }).then(setVal).catch(() => setVal(null));
     }, 400);
     return () => clearTimeout(t);
-  }, [plan]);
+  }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // backend back after an outage: push the unsynced draft once (a mission is data, not a flight command)
+  useEffect(() => {
+    if (!backendUp || draftInfo.synced || !loaded.current) return;
+    const d = readDraft();
+    if (!d) return;
+    api("/api/mission/active", { method: "PUT", body: d.plan, timeoutMs: 8000 }).then(() => {
+      const syncedAt = Date.now();
+      writeDraft({ ...d, synced: true, syncedAt });
+      setDraftInfo((i) => ({ ...i, synced: true, syncedAt }));
+      api<Validation>("/api/mission/validate", { body: d.plan }).then(setVal).catch(() => undefined);
+    }).catch(() => undefined);
+  }, [backendUp, draftInfo.synced]);
 
   // keyboard undo
   useEffect(() => {
@@ -165,6 +209,7 @@ export default function PlanPage({ live, config }: { live: LiveData; config: Con
     if (!sel.length) return;
     const v = val;
     const armed = !!st?.vehicle.armed;
+    const guard = { session_id: st?.session_id, link_epoch: st?.link.epoch };
     const ok = await confirm({
       title: `Upload ${sel.join(" + ")} to vehicle`, typed: armed ? "UPLOAD" : undefined, danger: armed,
       body: (
@@ -182,7 +227,7 @@ export default function PlanPage({ live, config }: { live: LiveData; config: Con
       ),
     });
     if (!ok) return;
-    try { await api("/api/vehicle/upload", { body: { plan, parts: sel, confirm: true, armed_ack: armed } }); }
+    try { await api("/api/vehicle/upload", { body: { plan, parts: sel, confirm: true, armed_ack: armed, session_id: guard.session_id, link_epoch: guard.link_epoch } }); }
     catch (e: any) {
       const d = (e as ApiError).detail as any;
       toast("err", d?.errors ? `${d.message}: ${d.errors.join("; ")}` : e.message);
@@ -332,7 +377,7 @@ export default function PlanPage({ live, config }: { live: LiveData; config: Con
               <div className="small">{transfer.message}{transfer.retries ? ` · ${transfer.retries} retries` : ""}</div>
             </div>
           )}
-          {vehicle?.mission && <p className="small muted">On vehicle: {vehicle.mission.items.length} mission items (purple dashed line).</p>}
+          <MissionSyncState plan={plan} draft={draftInfo} backendUp={backendUp} vehicle={vehicle} copies={st?.vehicle_copies} />
         </div>
 
         <div className="panel">
@@ -387,6 +432,27 @@ export default function PlanPage({ live, config }: { live: LiveData; config: Con
           </ul>
         </div>
       </aside>
+    </div>
+  );
+}
+
+function MissionSyncState({ plan, draft, backendUp, vehicle, copies }: {
+  plan: Plan; draft: { savedAt: number | null; synced: boolean; syncedAt: number | null; local: boolean };
+  backendUp: boolean; vehicle: any; copies?: Record<string, CopyInfo> }) {
+  const t = (ms: number | null) => (ms ? new Date(ms).toLocaleTimeString() : "—");
+  const m = copies?.mission;
+  const vItems: MissionItem[] | null = vehicle?.mission?.items ?? null;
+  const matches = vItems ? sameItems(plan.items, vItems) : null;
+  return (
+    <div className="sync-state small" aria-label="Where this mission is saved">
+      <div><span className={draft.local ? "ok-text" : "bad"}>●</span> Draft in this browser: {draft.local ? `saved ${t(draft.savedAt)}` : "browser storage unavailable"}</div>
+      <div><span className={draft.synced ? "ok-text" : "warn-text"}>●</span> GCS backend copy: {draft.synced ? `synced ${t(draft.syncedAt)}` : backendUp ? "syncing…" : "not synced (backend unreachable). Edits are safe in this browser"}</div>
+      <div><span className={m && m.current_link && matches ? "ok-text" : m ? "warn-text" : "muted"}>●</span> On vehicle: {
+        !m ? "nothing confirmed by the vehicle in this session"
+          : `${m.count} items, ${m.how} at ${t(m.at * 1000)} (${m.source})`
+            + (!m.current_link ? ". The link reconnected since: download to verify" : "")
+            + (matches === false ? ". DIFFERS from this draft" : matches ? ". Matches this draft" : "")}
+      </div>
     </div>
   );
 }
