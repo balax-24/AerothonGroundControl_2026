@@ -16,14 +16,31 @@ The existing camera panel (`..\pi_manual.py`, `..\Start-Aerothon.cmd`) is untouc
 
 ## Quick start
 
-### 1. Practice on the laptop (no hardware)
-Needs Python 3.11+ on Windows ("Add to PATH" in the installer). Double-click **`scripts\Run-Sim-Laptop.cmd`**. The browser opens with a purple **SIMULATED** badge and frame. The simulated copter speaks real MAVLink, so you can plan, upload, arm, fly AUTO, and inject failures (link drop, GPS loss, low battery, packet loss) from the Fly page.
+### 1. Laptop GCS (always works, no Pi needed)
+Needs Python 3.11+ on Windows ("Add to PATH" in the installer).
+- **`scripts\Run-GCS-Laptop.cmd`** starts the GCS on this laptop in **OFFLINE** mode: mission editor, map, settings and logs all work, nothing can be sent to a vehicle, and the Pi, its GCS service and the map tiles are monitored and retried in the background (top-bar chips, Settings > Connections).
+- **`scripts\Run-Sim-Laptop.cmd`** starts it with the built-in simulator (purple **SIMULATED** badge and frame). The simulated copter speaks real MAVLink, so you can plan, upload, arm, fly AUTO and inject failures (link drop, GPS loss, low battery, packet loss) from the Fly page. From OFFLINE you can also switch to the simulator in Settings > Connections (type SIM to confirm), and back.
+
+Both use their own data folder (`data-laptop`, `data-sim`) and only listen on `127.0.0.1`.
 
 ### 2. Deploy to the Pi
 1. Pi and laptop on the same Wi-Fi (`TP-Link_4530`), camera Ethernet connected, CUAV X7+ plugged into the Pi.
-2. Double-click **`scripts\Deploy-GCS.cmd`**. It packs this folder, copies it to `~/aerothon_gcs` on the Pi, installs Python packages in a venv, installs the `aerothon-gcs` systemd service (starts at boot), sets the camera Ethernet address the same way `Start-Aerothon.ps1` does, and opens the browser. Enter the Pi password when SSH asks (an SSH key avoids repeated prompts).
-3. The address with the token is saved in `gcs_url.txt` (ignored by git). `scripts\Open-GCS.cmd` opens it again.
-4. Stop with `scripts\Stop-GCS.ps1`. Go back to the old panel any time with `..\Start-Aerothon.cmd` (stop the GCS first).
+2. Optional first: double-click **`scripts\Test-Pi.cmd`**. It checks name resolution, TCP, the SSH banner, SSH login and the Pi GCS health without changing anything.
+3. Double-click **`scripts\Deploy-GCS.cmd`**. Each step is numbered and reports OK or FAILED with the exit code:
+   1 settings and local tools, 2 name resolution, 3 TCP + SSH banner, 4 SSH login, 5 pack, 6 copy (scp), 7 install + service start, 8 health check.
+   Success is only claimed after the Pi answers `/api/health`. Enter the Pi password when SSH asks (an SSH key avoids repeated prompts; the report shows how to set one up).
+4. If a step fails, the laptop GCS starts automatically in OFFLINE mode (network failures) and a menu offers: **R** retry now, **W** keep retrying with backoff until the Pi answers, **S** change host/IP/user/ports (saved in `deploy.settings.json`), **L** laptop GCS, **D** simulator, **C** copy the diagnostic report, **Q** quit. Reports are saved in `deploy_logs\`.
+5. The address with the token is saved in `gcs_url.txt` (ignored by git). `scripts\Open-GCS.cmd` opens it again. Stop with `scripts\Stop-GCS.ps1`. Go back to the old panel any time with `..\Start-Aerothon.cmd` (stop the GCS first).
+
+**`ignite.local` not reachable?** The deploy names the failing step. Name resolution failing usually means Windows cannot resolve `.local` names on this network: choose **S** and enter the Pi's IP (on the Pi: `hostname -I`, or the router's client list). TCP refused means SSH is off on the Pi (`sudo systemctl enable --now ssh`). Timeout means the Pi is off or on another network. Host-key verification is never disabled: on first contact you are shown the Pi's fingerprint and asked to accept it.
+
+PowerShell, from the GCS folder:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Run-GCS-Laptop.ps1            # OFFLINE laptop GCS
+powershell -ExecutionPolicy Bypass -File scripts\Run-GCS-Laptop.ps1 -Mode sim  # simulator
+powershell -ExecutionPolicy Bypass -File scripts\Deploy-GCS.ps1 -CheckOnly     # check the Pi only
+powershell -ExecutionPolicy Bypass -File scripts\Deploy-GCS.ps1 -PiHost 192.168.0.42   # deploy to an IP
+```
 
 First deployment creates `~/aerothon_gcs/.env` on the Pi with `GCS_MODE=live`, a random `GCS_TOKEN`, and **vehicle commands and parameter writes disabled**. Edit it with `nano ~/aerothon_gcs/.env`, then `sudo systemctl restart aerothon-gcs`.
 
@@ -59,12 +76,22 @@ See `.env.example` for every option. The important ones:
 - **Logs**: event timeline (CSV export, operator notes), application log (download), flight recordings (auto on arm; CSV / KML / GeoJSON export) and raw `.tlog` files for Mission Planner / MAVExplorer. The rulebook asks teams to record flight data and share it with the jury after Mission 2.
 - **Settings**: warning thresholds and mission validation limits. These are operator defaults, not validated competition limits.
 
+## Connections, retries and fallbacks
+Every subsystem has its own state (CONNECTED, CONNECTING, DEGRADED, DISCONNECTED, RETRYING, SIMULATED, ERROR), last success time and last data time, shown as top-bar chips and in **Settings > Connections**: laptop backend, browser WebSocket, Pi (SSH reachability), Pi GCS service, MAVLink, camera, map tiles and the in-browser person detector. SSH reachable does not mean MAVLink is up, and MAVLink up does not mean the camera is.
+
+- **Retries**: automatic with exponential backoff and jitter (`RETRY_BASE_S`, default 2 s, up to `RETRY_MAX_S`, default 30 s; browser WebSocket settings in Settings > Connections). Backoff resets on success. Retry buttons run an attempt immediately; clicking again while one runs joins it instead of starting a second. Retrying never re-enables or resends a vehicle command.
+- **Notifications**: one manager, bottom-right toasts. Errors stay until resolved or dismissed, warnings fade after 12 s, info/success after 6 s. Repeats update one toast with a count. Dismissing hides it while retries continue; recovery shows a success toast. A non-blocking dialog with likely causes appears for failures that need a decision (Retry, Use simulator, Connection settings, Dismiss). Nothing navigates away or clears your work.
+- **Fallback ladder**: live, then degraded (camera down: telemetry/map/planning keep working; MAVLink down: camera and editor keep working, commands disabled; tiles down: cached tiles plus a banner; detector down: raw video), then OFFLINE laptop mode (no vehicle commands possible), then the simulator only when you choose it (always labelled SIMULATED).
+- **Mission edits** are saved in the browser as you go and survive reloads and backend restarts. The Plan page shows separately whether the draft is saved in the browser, saved on the GCS, and uploaded to the vehicle and acknowledged.
+- **Copy diagnostics** (Settings > Connections) copies a plain-text report without tokens, passwords or keys.
+
 ## Safety model
 - Nothing is sent to the vehicle on startup or page load except a 1 Hz GCS heartbeat, telemetry-rate requests and home-position requests. No auto-arm, auto-takeoff or auto mission start, ever.
 - The GCS heartbeat means ArduPilot's GCS failsafe (`FS_GCS_ENABLE`) will trigger if the GCS stops while flying. That is the rulebook's "RTL on datalink loss". Know this before closing the GCS mid-flight.
 - Commands are off by default, need confirmation, report the real `COMMAND_ACK` result, and never use the force-arm / force-disarm magic value. ArduPilot pre-arm checks and failsafes stay in charge.
 - Missions are validated before upload and only reported as uploaded after `MISSION_ACK` accepted. Bounded retries (5 per step, 1.5 s timeout), cancel supported.
 - No shell or arbitrary command endpoint. Pi management is read-only unless `GCS_ADMIN_TOKEN` is set, and then only `systemctl restart` of names in `ALLOWED_SERVICES` (needs a sudoers rule such as `ignite ALL=(root) NOPASSWD: /usr/bin/systemctl restart aerothon-gcs`).
+- Vehicle commands carry the page's session id, the MAVLink link epoch and a one-time nonce. After a backend restart, a mode switch or a link reconnect, an old or repeated command is rejected (409), so nothing is ever replayed. Command buttons are disabled while MAVLink is down, stale (no data for 3 s), unknown, or the WebSocket is disconnected. The simulator can never satisfy the live-vehicle guard, and the laptop backend never opens a real flight controller.
 - All API calls and the WebSocket require the token. Keep the GCS on the trusted LAN; do not port-forward it.
 
 ## Ports and addresses
@@ -88,7 +115,7 @@ See `.env.example` for every option. The important ones:
 # backend
 cd backend && python3 -m venv ../.venv && ../.venv/bin/pip install -r requirements-dev.txt
 GCS_MODE=sim GCS_TOKEN=dev ../.venv/bin/python -m gcs.main        # http://localhost:8000/?token=dev
-../.venv/bin/python -m pytest -q                                  # 42 tests, uses the simulator
+../.venv/bin/python -m pytest -q                                  # 65 tests (simulator, reliability, deploy scripts; deploy tests skip without pwsh)
 python -m gcs.sim_vehicle --port 14590                            # standalone simulated vehicle
 
 # frontend (Node 18+)
@@ -106,6 +133,12 @@ npm run build   # writes frontend/dist, which the backend serves (dist is shippe
 | Camera "no video" | Camera powered and on eth0? `ping 192.168.144.25`. ffmpeg installed? Error text is shown on the camera panel. |
 | SIYI SDK "no reply" | UDP 37260 reachable? Video can work while gimbal control does not. |
 | Map grey with "tiles unavailable" | No internet and the area was never cached. Telemetry and planning still work. |
+| Deploy stopped at "name resolution" | `.local` lookup failing on Windows. Use **S** in the deploy menu and enter the Pi's IP. |
+| Deploy stopped at "tcp" (refused / timeout) | Refused: SSH is off on the Pi. Timeout: Pi off, or on another Wi-Fi. |
+| Deploy stopped at "ssh login" | Wrong user/password, no SSH key, or the Pi's host key changed (re-imaged Pi: `ssh-keygen -R <host>` after checking). |
+| Deploy stopped at "install" | Exit 11 unpack (disk full?), 12 install_pi.sh (no internet for pip/apt, or sudo password refused), 20/21 service did not start (`journalctl -u aerothon-gcs -n 80`). |
+| Deploy stopped at "health" | Service installed but not answering on the GCS port. Same journalctl command. |
+| Toasts say "Laptop backend unreachable" | The laptop/Pi backend process stopped. Restart it; the page reconnects by itself and keeps your mission draft. |
 | Page says "Bad token" | Use the URL from `gcs_url.txt` / Deploy output. |
 | Backend log | `journalctl -u aerothon-gcs -n 100` or Logs page, or `data/gcs.log`. |
 
@@ -116,8 +149,11 @@ GCS/
                       mission (model/validation/files), geo, camera (SIYI), pihealth, recorder,
                       store (SQLite), runtime, main (FastAPI), sim_vehicle
   backend/tests/      pytest suite (simulator-based protocol tests included)
-  frontend/src/       React + TypeScript + Leaflet UI;  frontend/dist = built app
-  scripts/            Deploy-GCS / Stop-GCS / Open-GCS / Run-Sim-Laptop (Windows), install_pi.sh, systemd unit
+  frontend/src/       React + TypeScript + Leaflet UI;  frontend/dist = built app;  frontend/e2e = browser reliability test
+  backend/gcs/connectivity.py  connection manager (per-subsystem state, backoff retries, probes)
+  scripts/            Run-GCS-Laptop / Run-Sim-Laptop / Test-Pi / Deploy-GCS / Stop-GCS / Open-GCS (Windows),
+                      GcsCommon.ps1 (shared checks), install_pi.sh, systemd unit
+  docs/FAILURE_TESTING.md  how to inject each failure and what you should see
   .env.example        configuration template (copy to .env, never commit .env)
   plan.md             project plan and status for this folder
   IMPLEMENTATION_STATUS.md

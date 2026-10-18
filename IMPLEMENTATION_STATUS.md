@@ -1,7 +1,11 @@
 # Implementation status
 
-The tests were last run on 2026-10-18 with `cd backend && python -m pytest -q`, and **42 passed** on both Python 3.11 and 3.13.
-The browser UI was also checked end to end, using Playwright against the built-in simulator.
+Version 1.1.0 (reliability upgrade). Tests last run on 2026-10-18 on Linux:
+- `cd backend && python -m pytest -q`: **65 passed** (Python 3.11, PowerShell 7.4.6 for the deploy-script tests).
+- `cd frontend && node e2e/reliability.e2e.mjs`: **23/23 browser checks passed** (Chromium, laptop OFFLINE mode against a fake Pi).
+- `Deploy-GCS.ps1` run by hand against a local OpenSSH server for 13 failure and success cases (see `docs/FAILURE_TESTING.md`).
+
+The 42 original tests still pass. The browser UI was also checked end to end, using Playwright against the built-in simulator.
 **No test of any kind was run on the real CUAV X7+, Raspberry Pi 5 or SIYI A8 mini.**
 
 ## Working and tested (simulator / automated)
@@ -26,6 +30,24 @@ The browser UI was also checked end to end, using Playwright against the built-i
 | Flight recorder (auto on arm), tlog, CSV/KML/GeoJSON export, mission clock | UI check in sim |
 | Camera relay (ffmpeg MJPEG) using a test video source | UI check in sim |
 
+## Reliability upgrade (v1.1.0), tested without hardware
+
+| Feature | How it was tested |
+| --- | --- |
+| Separate state per subsystem (laptop backend, WebSocket, Pi SSH, Pi GCS service, MAVLink, camera, tiles, detector) with last success / last data times | `test_reliability.py`, browser check 10 |
+| SSH reachable is not reported as MAVLink, MAVLink not as camera | `test_ssh_banner_means_reachable_but_login_untested`, `test_7_...` |
+| Automatic retry with exponential backoff + jitter, reset on success, manual retry joins a running attempt | `test_backoff_...`, `test_10_...`, `test_manual_retry_skips_backoff_wait...` |
+| WebSocket reconnect with bounded backoff and an 8 s stale-data watchdog | `test_9_...`, browser checks 16-19 |
+| One notification manager: deduplicated toasts with counts, non-blocking dialog, dismiss keeps retrying, success toast on recovery | browser checks 1-9 |
+| Laptop OFFLINE mode (no vehicle commands), simulator only on explicit switch, LIVE never switches | `test_12_...`, `test_live_backend_never_switches_to_simulator`, browser check 14 |
+| Command guard: session id + link epoch + nonce; stale or repeated commands refused; buttons disabled when MAVLink is down/stale/unknown | `test_14_...`, browser checks 15, 17, 22 |
+| Mission drafts kept in the browser through outages and reloads; browser / GCS / vehicle sync shown separately | browser checks 18, 20, 21 |
+| Connection settings with validation, Test connection, Copy diagnostics without secrets | `test_connection_settings_validate...`, browser checks 11-13 |
+| Deploy script: numbered steps, failure category, exit codes, report file, retry/wait/settings menu, laptop fallback, success only after the health check | `test_deploy_scripts.py` (pwsh) + manual sshd runs |
+| Backend stops within ~4 s on Ctrl+C / `systemctl stop` even with a camera stream open (fixed a v1 hang) | `test_shutdown_is_bounded_with_open_camera_stream` |
+
+Not run: Windows PowerShell 5.1 and the `.cmd` launchers on Windows, the interactive deploy menu (R/W/S/L/D/C keys), password and sudo prompts, and every case against the real Pi.
+
 ## Implemented but not hardware-tested
 
 - Live connection to the X7+ over USB (same device paths and baud as `pi_manual.py`).
@@ -34,14 +56,14 @@ The browser UI was also checked end to end, using Playwright against the built-i
 - Parameter write with backup and read-back verification (off by default).
 - Pi health: CPU, temperature, throttling, RAM, disk, uptime, network, Wi-Fi, services, logs (tested on Linux, not on a Pi 5).
 - Allow-listed service restart (needs `GCS_ADMIN_TOKEN` and the sudoers rule in README).
-- `install_pi.sh`, systemd service and the `Deploy-GCS.ps1` laptop scripts (written, not run on Windows or a Pi).
+- `install_pi.sh` and the systemd service on a real Pi. The deploy and laptop scripts ran under PowerShell 7 on Linux only, not on Windows.
 - Map tile cache (the build environment blocked tile servers, so only the offline path was seen).
 
 ## Partial
 
 - Person detection uses COCO-SSD in the laptop browser and loads it from a CDN (needs internet). It is an operator aid only and was not checked on real camera video.
 - SITL mode (`GCS_MODE=sitl`) uses the same code as live, but was not run against real ArduPilot SITL; only the built-in simulator was used.
-- Git checkpoint: `.gitignore` is ready, but no repository was initialised (see `plan.md`).
+- Git: history exists in the build copy and is delivered as `GCS_backups\GCS-git-2026-10-18.bundle` (see `plan.md`); the `GCS` folder itself is not a Git repository.
 
 ## Not implemented
 
@@ -73,7 +95,7 @@ The browser UI was also checked end to end, using Playwright against the built-i
 | Management endpoints authenticated | Tested |
 | No unrestricted shell or arbitrary command endpoint | Code review: none exists |
 | Restart requires deliberate confirmation | Implemented (typed confirmation + admin token) |
-| Known-good revision backed up | **Not done**: no Git yet |
+| Known-good revision backed up | v1 zip in `..\GCS_backups\` plus a Git bundle with both versions |
 | App starts after reboot | systemd service written, not run on the Pi |
 | Live video and telemetry simultaneously | Tested in sim only |
 | Camera-loss and telemetry-loss demos understood | Fault injection available in sim; hardware demo to do |

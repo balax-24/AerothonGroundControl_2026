@@ -4,9 +4,12 @@ Everything here uses local fakes (sockets, a tiny HTTP server, the built-in simu
 Pi, flight controller or camera is involved.
 """
 import http.server
+import os
+import shutil
 import socket
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -359,3 +362,33 @@ def test_9_websocket_close_and_reconnect(sim_settings):
         with pytest.raises(Exception):
             with c.websocket_connect("/ws?token=bad") as ws:
                 ws.receive_json()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_shutdown_is_bounded_with_open_camera_stream(tmp_path):
+    """Ctrl+C / systemctl stop must not hang while a browser holds the MJPEG stream open."""
+    import signal
+    import subprocess
+    import sys
+    import urllib.request
+    port = free_port()
+    env = {**os.environ, "GCS_MODE": "sim", "GCS_HOST": "127.0.0.1", "GCS_PORT": str(port), "GCS_TOKEN": "t",
+           "GCS_DATA_DIR": str(tmp_path), "CAMERA_MODE": "builtin", "SIM_VIDEO_SOURCE": "testsrc=size=160x120:rate=5",
+           "SIM_PORT": str(free_port()), "GCS_NO_APP": "1"}
+    p = subprocess.Popen([sys.executable, "-m", "gcs.main"], cwd=Path(__file__).resolve().parents[1], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        stream = None
+        for _ in range(40):
+            try:
+                stream = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/camera/stream?token=t", timeout=5)
+                if stream.read(200):
+                    break
+            except OSError:
+                time.sleep(0.5)
+        assert stream is not None, "camera stream never answered"
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=12)  # graceful shutdown is capped at 3 s
+    finally:
+        if p.poll() is None:
+            p.kill()

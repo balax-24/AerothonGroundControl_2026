@@ -54,29 +54,35 @@ MAVLink over UDP, with fault injection). The top bar always shows LIVE, SITL or 
 | --- | --- | --- |
 | P0 | MAVLink owner, telemetry, heartbeat/stale/no-fix, map + track, existing SIYI feed in UI, simulator, token auth, tests | Done, tested in sim |
 | P1 | Mission editor, validation, save/load/import/export, upload/download/clear with acks/retries/cancel, fence + red zones, Pi health, logs/events, guarded commands, params with backup | Done, tested in sim |
+| P3 | Reliability: per-subsystem connection states, backoff retries, notifications, OFFLINE laptop mode, command replay guard, mission drafts, step-by-step deploy with failure categories and fallback | Done, tested without hardware (65 pytest, 23 browser checks, deploy script against a local SSH server) |
 | P2 | Gimbal control, person detection + QR logging, mission clock, flight recorder + CSV/KML/GeoJSON, failsafe checklist, SkyScan template, tile cache, deploy scripts + systemd | Done, tested in sim (no hardware) |
 
 ## Next steps (hardware bench test, propellers OFF)
 
-1. On the laptop: run `GCS\scripts\Run-Sim-Laptop.cmd` and practise the full workflow.
-2. Run `GCS\scripts\Deploy-GCS.cmd`. It stops `pi_manual.py`, installs the service and opens the browser.
-3. Bench, disarmed, props off, X7+ on USB:
+1. On the laptop: run `GCS\scripts\Run-Sim-Laptop.cmd` and practise the full workflow. `Run-GCS-Laptop.cmd` gives the OFFLINE laptop GCS that watches the Pi.
+2. Run `GCS\scripts\Test-Pi.cmd`. It reports which step fails (name resolution, TCP, SSH login, service). If `ignite.local` does not resolve, use the Pi's IP (deploy menu option S).
+3. Run `GCS\scripts\Deploy-GCS.cmd`. It stops `pi_manual.py`, installs the service, checks `/api/health` and opens the browser. On failure it keeps the laptop GCS available and offers retry.
+4. Work through `docs\FAILURE_TESTING.md` on the bench (props off).
+5. Bench, disarmed, props off, X7+ on USB:
    - Top bar shows LIVE and a heartbeat; GPS fix, battery and attitude update.
    - Unplug USB: "HEARTBEAT LOST" within 3 s, position marked stale; replug: recovers.
    - Camera panel shows the SIYI feed; pull the camera Ethernet: camera error shown separately from telemetry.
    - Gimbal buttons move the gimbal; stop/centre work.
    - Fetch parameters (Preflight page) and review the failsafe checklist. Change nothing yet.
    - Upload the mission, download it back, compare. Upload fence. Clear.
-4. Only after the above: set `ALLOW_VEHICLE_COMMANDS=true` in `/home/ignite/aerothon_gcs/.env`,
+6. Only after the above: set `ALLOW_VEHICLE_COMMANDS=true` in `/home/ignite/aerothon_gcs/.env`,
    restart the service, and test arm/disarm with props off.
-5. Field test with a safety pilot holding RC override.
+7. Field test with a safety pilot holding RC override.
 
 ## Blockers and open items
 
 - **Nothing has been tested on the real X7+, Pi 5 or SIYI camera.** All results are from the built-in simulator and automated tests.
-- No Git checkpoint: this session can only write files into the folder. To create one:
-  `cd C:\Users\mithr\Downloads\Aerothon\GCS; git init; git add .; git commit -m "GCS baseline"`
-  (`.gitignore` already excludes `.env`, tokens and data).
+- Backups: `..\GCS_backups\GCS-v1-2026-10-18.zip` is v1 before the reliability upgrade.
+  `..\GCS_backups\GCS-git-2026-10-18.bundle` holds the Git history (v1 baseline plus each upgrade step).
+  To get a repository: `git clone ..\GCS_backups\GCS-git-2026-10-18.bundle GCS-repo`.
+- Why `ignite.local` was unreachable could not be checked from here. The new deploy reports the step.
+  Likely causes (not verified): laptop or Pi not on TP-Link_4530, Windows not resolving `.local` (mDNS),
+  or SSH disabled on the Pi.
 - Map tiles need internet the first time; tiles viewed once are cached on the Pi for offline use.
 - The person detector (COCO-SSD) loads from a CDN, so the laptop needs internet for it; QR works offline.
 - TELEM UART instead of USB would need the right `SERIALx` settings on the X7+, which were not inspected.

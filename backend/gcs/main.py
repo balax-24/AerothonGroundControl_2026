@@ -880,7 +880,10 @@ app = create_app() if __name__ != "__main__" and not __import__("os").environ.ge
 
 def main() -> None:
     import uvicorn
-    uvicorn.run(app or create_app(), host=default_settings.host, port=default_settings.port, log_level="info")
+    # The MJPEG stream never ends on its own and only stops when shutdown stops the camera, so open
+    # streams are cut after 3 s instead of blocking Ctrl+C / systemctl stop indefinitely.
+    uvicorn.run(app or create_app(), host=default_settings.host, port=default_settings.port, log_level="info",
+                timeout_graceful_shutdown=3)
 
 
 if __name__ == "__main__":

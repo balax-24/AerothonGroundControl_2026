@@ -23,3 +23,9 @@ frontend/node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# laptop runtime / deploy outputs
+data-laptop/
+data-sim/
+deploy_logs/
+deploy.settings.json
