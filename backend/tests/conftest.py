@@ -25,5 +25,10 @@ def sim_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("CAMERA_MODE", "off")
     monkeypatch.setenv("SIM_PORT", str(free_port()))
     monkeypatch.setenv("ALLOW_VEHICLE_COMMANDS", "true")
+    # Deterministic: no internet in tests, nothing listens on port 9 (discard).
+    monkeypatch.setenv("TILE_CHECK_URL", "http://127.0.0.1:9/0/0/0.png")
+    monkeypatch.setenv("PI_HOST", "")
+    monkeypatch.setenv("RETRY_BASE_S", "0.3")
+    monkeypatch.setenv("RETRY_MAX_S", "2")
     from gcs.config import Settings
     return Settings()

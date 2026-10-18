@@ -58,6 +58,7 @@ class Settings:
     # "live"  = real flight controller (serial/UDP/TCP given by MAVLINK_CONNECTION or auto-detect)
     # "sitl"  = external ArduPilot SITL (MAVLINK_CONNECTION, e.g. tcp:127.0.0.1:5760)
     # "sim"   = built-in simulated vehicle, started by the backend. Always labelled SIMULATED.
+    # "offline" = laptop GCS with no flight controller: planning, saved missions, logs, Pi monitoring.
     mode: str = field(default_factory=lambda: os.environ.get("GCS_MODE", "sim").lower())
     mavlink_connection: str = field(default_factory=lambda: os.environ.get("MAVLINK_CONNECTION", "auto"))
     mavlink_baud: int = field(default_factory=lambda: int(os.environ.get("MAVLINK_BAUD", "115200")))
@@ -105,9 +106,30 @@ class Settings:
     sim_home_lon: float = field(default_factory=lambda: _float("SIM_HOME_LON", 77.5946))
     sim_port: int = field(default_factory=lambda: int(os.environ.get("SIM_PORT", "14590")))
 
+    # Where this backend runs. "pi" = on the Raspberry Pi next to the flight controller;
+    # "laptop" = on the operator laptop (offline planning / simulator). Default follows the mode.
+    role: str = field(default_factory=lambda: os.environ.get("GCS_ROLE", "").lower())
+    # The Pi to monitor from the laptop (reachability + GCS service). Empty = not monitored.
+    # Use the hostname by default; enter the Pi's LAN IP in Settings if .local names do not resolve.
+    pi_host: str = field(default_factory=lambda: os.environ.get("PI_HOST", ""))
+    pi_ssh_port: int = field(default_factory=lambda: int(os.environ.get("PI_SSH_PORT", "22")))
+    pi_gcs_port: int = field(default_factory=lambda: int(os.environ.get("PI_GCS_PORT", "8000")))
+    # Automatic reconnect: exponential backoff from RETRY_BASE_S up to RETRY_MAX_S, with jitter.
+    retry_base_s: float = field(default_factory=lambda: _float("RETRY_BASE_S", 1.0))
+    retry_max_s: float = field(default_factory=lambda: _float("RETRY_MAX_S", 30.0))
+    health_interval_s: float = field(default_factory=lambda: _float("HEALTH_INTERVAL_S", 5.0))
+    # Map tile connectivity check (HEAD request, at most once per TILE_CHECK_S while online)
+    tile_check_url: str = field(default_factory=lambda: os.environ.get(
+        "TILE_CHECK_URL", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/0/0/0"))
+    tile_check_s: float = field(default_factory=lambda: _float("TILE_CHECK_S", 60.0))
+
     def __post_init__(self) -> None:
-        if self.mode not in ("live", "sitl", "sim"):
+        if self.mode not in ("live", "sitl", "sim", "offline"):
             self.mode = "sim"
+        if self.role not in ("pi", "laptop"):
+            self.role = "pi" if self.mode == "live" else "laptop"
+        self.retry_base_s = min(max(self.retry_base_s, 0.2), 60.0)
+        self.retry_max_s = min(max(self.retry_max_s, self.retry_base_s), 600.0)
         if not self.siyi_rtsp:
             self.siyi_rtsp = f"rtsp://{self.siyi_ip}:8554/main.264"
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -118,7 +140,13 @@ class Settings:
 
     @property
     def source_label(self) -> str:
-        return {"live": "LIVE", "sitl": "SITL", "sim": "SIMULATED"}[self.mode]
+        return {"live": "LIVE", "sitl": "SITL", "sim": "SIMULATED", "offline": "OFFLINE"}[self.mode]
+
+    @property
+    def mode_switch_allowed(self) -> bool:
+        """Only a laptop backend without a real flight controller may switch OFFLINE <-> SIMULATED.
+        A live/SITL backend never switches to simulated data."""
+        return self.role == "laptop" and self.mode in ("offline", "sim")
 
 
 settings = Settings()

@@ -28,6 +28,11 @@ def client(sim_settings):
         yield c
 
 
+def guard(c):
+    st = c.get("/api/status", headers=H).json()
+    return {"session_id": st["session_id"], "link_epoch": st["link"]["epoch"]}
+
+
 def transfer_done(c):
     st = c.get("/api/vehicle/transfer", headers=H).json()["status"]
     return st if st["state"] in ("success", "failed", "cancelled") else None
@@ -83,14 +88,15 @@ def test_fence_upload_and_failsafe_checklist(client):
 
 def test_commands_need_confirmation_and_report_ack(client):
     assert client.post("/api/vehicle/command", headers=H, json={"action": "arm"}).status_code == 400
-    r = client.post("/api/vehicle/command", headers=H, json={"action": "mode", "mode": "AUTO", "confirm": True}).json()
+    g = guard(client)
+    r = client.post("/api/vehicle/command", headers=H, json={"action": "mode", "mode": "AUTO", "confirm": True, **g}).json()
     assert r["ok"] is False and r["result"] == "MAV_RESULT_FAILED"  # no mission: vehicle refuses, GCS reports it
-    r = client.post("/api/vehicle/command", headers=H, json={"action": "mode", "mode": "GUIDED", "confirm": True}).json()
+    r = client.post("/api/vehicle/command", headers=H, json={"action": "mode", "mode": "GUIDED", "confirm": True, **g}).json()
     assert r["ok"]
-    r = client.post("/api/vehicle/command", headers=H, json={"action": "arm", "confirm": True}).json()
+    r = client.post("/api/vehicle/command", headers=H, json={"action": "arm", "confirm": True, **g}).json()
     assert r["ok"]
     assert wait(lambda: client.get("/api/status", headers=H).json()["vehicle"]["armed"])
-    r = client.post("/api/vehicle/command", headers=H, json={"action": "takeoff", "alt": 500, "confirm": True})
+    r = client.post("/api/vehicle/command", headers=H, json={"action": "takeoff", "alt": 500, "confirm": True, **g})
     assert r.status_code == 400
 
 

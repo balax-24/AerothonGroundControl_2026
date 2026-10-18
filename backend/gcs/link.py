@@ -19,6 +19,7 @@ from pymavlink import mavutil
 
 from .applog import Events
 from .config import Settings
+from .connectivity import Backoff
 from .hub import Hub
 from .telemetry import apply_message, empty_state, freshness
 
@@ -69,17 +70,58 @@ class MavLink:
         self.reconnects = 0
         self._last_home_request = 0.0
         self._rates_requested_for: int | None = None
+        # Reconnect handling: exponential backoff with jitter; request_retry() skips the wait.
+        self.backoff = Backoff(settings.retry_base_s, settings.retry_max_s)
+        self._wake = threading.Event()
+        self._reopen = threading.Event()
+        self.phase = "idle"          # idle | disabled | connecting | open | waiting
+        self.next_retry_at: float | None = None
+        self.attempts = 0
+        self.failures = 0
+        self.last_rx: float | None = None
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
+        if self.s.mode == "offline":
+            self.phase = "disabled"
+            self.link_error = "OFFLINE mode: this GCS has no flight-controller connection"
+            return
+        self._stop.clear()
+        self._wake.clear()
         self._thread = threading.Thread(target=self._run, name="mavlink-owner", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
         if self._thread:
-            self._thread.join(timeout=3)
+            self._thread.join(timeout=6)
+        self._thread = None
         self._close()
+        self.link_connected = False
+        self.phase = "idle"
+
+    def restart(self) -> None:
+        """Used by an explicit operator mode switch (OFFLINE <-> SIMULATED). Starts from a clean state
+        so nothing from the previous source is shown as current."""
+        self.stop()
+        self.reset_vehicle_state()
+        self.backoff.reset()
+        self.failures = 0
+        self.next_retry_at = None
+        self.link_error = "Starting"
+        self.port = ""
+        self.start()
+
+    def request_retry(self) -> None:
+        """Operator pressed Retry: try now instead of waiting for the backoff. If a port is open but
+        the vehicle is silent, close and re-probe it. Never sends any vehicle command."""
+        if self.phase == "disabled":
+            return
+        self.backoff.reset()
+        if self.link_connected and not self.snapshot()["fresh"]["heartbeat_ok"]:
+            self._reopen.set()
+        self._wake.set()
 
     # ------------------------------------------------------------------ pub/sub
     def subscribe(self, types: Iterable[str]) -> queue.Queue:
@@ -125,6 +167,9 @@ class MavLink:
             "link": {"connected": self.link_connected, "port": self.port, "error": self.link_error,
                      "rx_rate": round(self.rx_rate, 1), "rx_count": self.rx_count, "loss_pct": loss,
                      "connected_since": self.connected_since, "reconnects": self.reconnects,
+                     "epoch": self.reconnects, "phase": self.phase, "attempts": self.attempts,
+                     "failures": self.failures, "last_rx": self.last_rx,
+                     "next_retry_in": round(max(0.0, self.next_retry_at - now), 1) if self.next_retry_at else None,
                      "tlog": self.tlog_path.name if self.tlog_path else None},
             "vehicle": st,
             "fresh": fresh,
@@ -227,15 +272,33 @@ class MavLink:
         self.tlog_path = self.s.data_dir / "tlogs" / name
         self._tlog = open(self.tlog_path, "ab")
 
+    def _wait_retry(self) -> None:
+        delay = self.backoff.next()
+        self.phase = "waiting"
+        self.next_retry_at = time.time() + delay
+        self._wake.wait(delay)
+        self._wake.clear()
+        self.next_retry_at = None
+
     def _run(self) -> None:
         while not self._stop.is_set():
+            self.phase = "connecting"
+            self.attempts += 1
             conn = self._open()
             if conn is None:
+                self.failures += 1
                 if self.link_connected:
                     self.events.add("error", "link", f"MAVLink link lost: {self.link_error}")
                 self.link_connected = False
-                self._stop.wait(1.5)
+                if self._stop.is_set():
+                    break
+                self._wait_retry()
                 continue
+            self.phase = "open"
+            self.failures = 0
+            self.backoff.reset()
+            self._reopen.clear()
+            self._wake.clear()
             with self.write_lock:
                 self.conn = conn
             self.link_connected = True
@@ -251,6 +314,9 @@ class MavLink:
             try:
                 while not self._stop.is_set():
                     now = time.time()
+                    if self._reopen.is_set():
+                        self._reopen.clear()
+                        raise ConnectionError("Operator retry: re-opening a silent link")
                     if now - last_hb_tx >= 1.0:
                         last_hb_tx = now
                         self.send(lambda mav: mav.heartbeat_send(mavlink.MAV_TYPE_GCS, mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0))
@@ -270,7 +336,8 @@ class MavLink:
                 self.link_connected = False
                 if not self._stop.is_set():
                     self.events.add("error", "link", f"MAVLink port closed: {self.link_error or 'unknown'}")
-                    self._stop.wait(1.0)
+                    self.failures += 1
+                    self._wait_retry()
 
     def _periodic(self, now: float) -> None:
         # rx rate over a 5 s window
@@ -300,6 +367,7 @@ class MavLink:
             return
         now = time.time()
         self.rx_count += 1
+        self.last_rx = now
         self._rate_window.append(now)
         if self._tlog:
             try:

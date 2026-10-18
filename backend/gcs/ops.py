@@ -55,6 +55,18 @@ class MissionTransfer:
                                        "total": 0, "message": "", "retries": 0, "started": None, "finished": None}
         self.last_result: dict[str, Any] = {}
         self.vehicle_copies: dict[str, list[dict]] = {}  # last confirmed upload/download per type
+        # When/how each copy was confirmed by the vehicle (ack or full download), and on which link epoch.
+        self.copies_info: dict[str, dict[str, Any]] = {}
+
+    def _confirmed(self, mtype_name: str, items: list[dict], how: str) -> None:
+        self.vehicle_copies[mtype_name] = items
+        self.copies_info[mtype_name] = {"how": how, "at": time.time(), "count": len(items),
+                                        "link_epoch": self.link.reconnects, "source": self.link.s.source_label}
+
+    def copies_meta(self) -> dict[str, dict[str, Any]]:
+        """For the UI: 'on vehicle' only means acknowledged by the vehicle. A copy confirmed before the
+        link reconnected is flagged so the operator re-downloads it to verify."""
+        return {k: v | {"current_link": v["link_epoch"] == self.link.reconnects} for k, v in self.copies_info.items()}
 
     def _set(self, **kw: Any) -> None:
         self.status.update(kw)
@@ -124,7 +136,7 @@ class MissionTransfer:
                     result = d["type"]
                     if result == mavlink.MAV_MISSION_ACCEPTED:
                         if count == 0 or len(requested) == count:
-                            self.vehicle_copies[mtype_name] = items
+                            self._confirmed(mtype_name, items, "upload acknowledged")
                             return self._finish("success", f"Vehicle accepted {count} items")
                         raise TransferError(f"Vehicle sent ACCEPTED after only {len(requested)}/{count} items")
                     raise TransferError(f"Vehicle rejected: {_enum_name('MAV_MISSION_RESULT', result)}")
@@ -194,7 +206,7 @@ class MissionTransfer:
                 items.append({k: d[k] for k in ("command", "frame", "param1", "param2", "param3", "param4", "x", "y", "z", "autocontinue")})
                 self._set(progress=seq + 1, message=f"Received item {seq + 1}/{count}")
             self.link.send(lambda mav: mav.mission_ack_send(sysid, compid, mavlink.MAV_MISSION_ACCEPTED, mtype))
-            self.vehicle_copies[mtype_name] = items
+            self._confirmed(mtype_name, items, "downloaded")
             return self._finish("success", f"Downloaded {count} items", items)
         except Cancelled:
             try:
@@ -222,7 +234,7 @@ class MissionTransfer:
                 got = self._wait(q, lambda t, d: d.get("mission_type", 0) == mtype, self.STEP_TIMEOUT)
                 if got:
                     if got[1]["type"] == mavlink.MAV_MISSION_ACCEPTED:
-                        self.vehicle_copies[mtype_name] = []
+                        self._confirmed(mtype_name, [], "cleared (acknowledged)")
                         return self._finish("success", "Cleared on vehicle")
                     raise TransferError(f"Vehicle rejected clear: {_enum_name('MAV_MISSION_RESULT', got[1]['type'])}")
             raise TransferError("No acknowledgement for clear")

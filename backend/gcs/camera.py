@@ -20,6 +20,7 @@ import time
 from typing import Any
 
 from .config import Settings
+from .connectivity import Backoff
 
 log = logging.getLogger("gcs.camera")
 WATCHDOG_SECONDS = 0.45
@@ -41,7 +42,7 @@ def siyi_frame(command: int, payload: bytes = b"", sequence: int = 0) -> bytes:
 
 
 class Video:
-    def __init__(self, source: str, width: int, fps: int) -> None:
+    def __init__(self, source: str, width: int, fps: int, backoff: Backoff | None = None) -> None:
         self.source = source
         self.width = width
         self.fps = fps
@@ -56,15 +57,27 @@ class Video:
         self._stop = threading.Event()
         self._proc: subprocess.Popen | None = None
         self._kick = threading.Event()
+        # Reconnect with exponential backoff + jitter; reconnect() (operator Retry) skips the wait.
+        self.backoff = backoff or Backoff(1.0, 30.0)
+        self.phase = "idle"   # idle | connecting | streaming | waiting | error
+        self.category = ""
+        self.attempts = 0
+        self.next_retry_at: float | None = None
+        self.started_at = 0.0
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="video-relay", daemon=True).start()
 
     def stop(self) -> None:
         self._stop.set()
+        self._kick.set()
         self._kill()
 
     def reconnect(self) -> None:
+        """Restart the relay now (operator Retry). A healthy stream is left alone."""
+        self.backoff.reset()
+        if self.status()["ok"]:
+            return
         self._kick.set()
         self._kill()
 
@@ -87,20 +100,34 @@ class Video:
         cmd += ["-i", self.source, "-an", "-vf", f"scale={self.width}:-2", "-r", str(self.fps), "-f", "mjpeg", "-q:v", "6", "pipe:1"]
         return cmd
 
+    def _wait_retry(self) -> None:
+        delay = self.backoff.next()
+        self.phase = "waiting" if self.phase != "error" else "error"
+        self.next_retry_at = time.time() + delay
+        self._kick.wait(delay)
+        self.next_retry_at = None
+
     def _run(self) -> None:
-        if not shutil.which("ffmpeg"):
-            self.error = "ffmpeg is not installed (sudo apt install ffmpeg)"
-            log.error(self.error)
-            return
+        self.started_at = time.time()
         while not self._stop.is_set():
             self._kick.clear()
+            self.attempts += 1
+            if not shutil.which("ffmpeg"):
+                # Re-checked on every attempt, so installing ffmpeg and pressing Retry works.
+                with self.lock:
+                    self.error = "ffmpeg is not installed (sudo apt install ffmpeg)"
+                self.phase, self.category = "error", "ffmpeg_missing"
+                self._wait_retry()
+                continue
+            self.phase, self.category = "connecting", ""
             try:
                 self._proc = p = subprocess.Popen(self._cmd(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
                 buf = bytearray()
                 while not self._stop.is_set():
                     chunk = p.stdout.read(4096) if p.stdout else b""
                     if not chunk:
-                        err = (p.stderr.read(400).decode(errors="replace").strip() if p.stderr else "")
+                        err = (p.stderr.read(2000).decode(errors="replace").strip() if p.stderr else "")
+                        err = err.splitlines()[-1] if err else ""
                         raise RuntimeError("Stream ended" + (f": {err}" if err else ""))
                     buf.extend(chunk)
                     while True:
@@ -118,24 +145,32 @@ class Video:
                             self.frames += 1
                             self.error = ""
                             self.cond.notify_all()
+                        if self.phase != "streaming":
+                            self.phase = "streaming"
+                            self.backoff.reset()
             except Exception as exc:
                 with self.lock:
                     self.error = str(exc)[:300]
+                self.category = "stream_failed"
                 self.restarts += 1
                 self._kill()
                 try:
                     self._proc and self._proc.wait(timeout=2)
                 except Exception:
                     pass
+                if self._stop.is_set():
+                    break
                 if not self._kick.is_set():
-                    self._stop.wait(2)
+                    self._wait_retry()
 
     def status(self) -> dict[str, Any]:
         with self.lock:
             age = time.time() - self.last_frame if self.jpeg else None
             return {"ok": age is not None and age < 3, "frame_age": None if age is None else round(age, 2),
                     "error": self.error, "frames": self.frames, "restarts": self.restarts, "clients": self.clients,
-                    "source": self.source.split("@")[-1]}
+                    "source": self.source.split("@")[-1], "phase": self.phase, "category": self.category,
+                    "attempts": self.attempts, "last_frame": self.last_frame or None,
+                    "next_retry_in": round(max(0.0, self.next_retry_at - time.time()), 1) if self.next_retry_at else None}
 
     def frames_iter(self):
         """Yield multipart MJPEG chunks for one HTTP client."""
@@ -316,6 +351,11 @@ class Camera:
     def __init__(self, s: Settings) -> None:
         self.s = s
         self.mode = s.camera_mode
+        self.off_reason = "CAMERA_MODE=off" if self.mode == "off" else ""
+        if s.mode == "offline" and self.mode == "builtin":
+            # The SIYI camera sits on the Pi's Ethernet; a laptop OFFLINE backend cannot reach it.
+            self.mode = "off"
+            self.off_reason = "OFFLINE mode: live video is relayed by the Pi GCS"
         self.video: Video | None = None
         self.gimbal: Gimbal | None = None
         source = s.siyi_rtsp
@@ -323,7 +363,7 @@ class Camera:
             source = s.sim_video_source
         self.source = source
         if self.mode == "builtin":
-            self.video = Video(source, s.camera_width, s.camera_fps)
+            self.video = Video(source, s.camera_width, s.camera_fps, Backoff(s.retry_base_s, s.retry_max_s))
             if not (s.mode == "sim" and s.sim_video_source):
                 self.gimbal = Gimbal(s.siyi_ip, s.siyi_sdk_port, s.gimbal_max_speed)
 
@@ -340,7 +380,7 @@ class Camera:
             self.gimbal.stop()
 
     def status(self) -> dict[str, Any]:
-        return {"mode": self.mode,
+        return {"mode": self.mode, "off_reason": self.off_reason,
                 "simulated_source": self.s.mode == "sim" and bool(self.s.sim_video_source),
                 "external_url": self.s.camera_external_url if self.mode == "external" else "",
                 "video": self.video.status() if self.video else None,

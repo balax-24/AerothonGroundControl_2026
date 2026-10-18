@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import connectivity as C
 from . import mission as M
 from . import pihealth
 from .applog import ring, setup_logging
@@ -31,26 +32,35 @@ from .telemetry import DEFAULT_THRESHOLDS
 
 log = logging.getLogger("gcs.api")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9 _.-]{1,80}$")
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 class Confirm(BaseModel):
     confirm: bool = False
 
 
-class UploadReq(BaseModel):
+class Guard(BaseModel):
+    """What the operator's screen showed when they confirmed. A command is refused if the backend
+    restarted, the data source was switched, or the MAVLink link re-opened since then, so an old
+    confirmation can never be replayed after a reconnect."""
+    session_id: Optional[str] = None
+    link_epoch: Optional[int] = None
+    nonce: Optional[str] = None
+
+
+class UploadReq(Guard):
     plan: M.Plan
     parts: list[str] = ["mission"]
     confirm: bool = False
     armed_ack: bool = False
 
 
-class PartReq(BaseModel):
+class PartReq(Guard):
     part: str = "mission"
     confirm: bool = False
 
 
-class CommandReq(BaseModel):
+class CommandReq(Guard):
     action: str
     confirm: bool = False
     mode: Optional[str] = None
@@ -117,6 +127,17 @@ class FaultReq(BaseModel):
     seconds: float = 10
 
 
+class ConnSettingsReq(BaseModel):
+    pi_host: Optional[str] = None
+    pi_ssh_port: Optional[int] = None
+    pi_gcs_port: Optional[int] = None
+
+
+class ModeReq(BaseModel):
+    mode: str
+    confirm: bool = False
+
+
 def create_app(s: Settings | None = None) -> FastAPI:
     s = s or default_settings
     setup_logging(s.data_dir)
@@ -162,10 +183,32 @@ def create_app(s: Settings | None = None) -> FastAPI:
         if not c:
             raise HTTPException(400, "This action needs explicit operator confirmation (confirm=true)")
 
+    import collections as _collections
+    seen_nonces: _collections.deque = _collections.deque(maxlen=500)
+    nonce_lock = threading.Lock()
+
+    def need_fresh(g: Guard, required: bool) -> None:
+        """Reject a command confirmed against an older backend session or MAVLink link."""
+        if g.session_id is None and g.link_epoch is None:
+            if required:
+                raise HTTPException(428, "Command must include session_id and link_epoch from the current status")
+            return
+        if g.session_id != rt.session_id:
+            raise HTTPException(409, "The GCS restarted or the data source changed since this was confirmed. "
+                                     "Check the vehicle state and issue the command again.")
+        if g.link_epoch is not None and g.link_epoch != rt.link.reconnects:
+            raise HTTPException(409, "The MAVLink link reconnected since this was confirmed. "
+                                     "Check the vehicle state and issue the command again.")
+        if g.nonce:
+            with nonce_lock:
+                if g.nonce in seen_nonces:
+                    raise HTTPException(409, "This command was already sent once; it is not repeated.")
+                seen_nonces.append(g.nonce)
+
     # ------------------------------------------------------------------ status/config
     @app.get("/api/health")
     def health() -> dict:
-        return {"ok": True, "version": VERSION, "mode": s.source_label, "time": time.time()}
+        return {"ok": True, "version": VERSION, "mode": s.source_label, "role": s.role, "time": time.time()}
 
     @app.get("/api/config", dependencies=A)
     def config() -> dict:
@@ -177,7 +220,21 @@ def create_app(s: Settings | None = None) -> FastAPI:
                 "heartbeat_timeout_s": s.heartbeat_timeout_s, "stale_position_s": s.stale_position_s,
                 "modes": rt.commands.mode_names(),
                 "commands": {str(k): {"name": v[0], "position": v[1], "params": v[2]} for k, v in M.SUPPORTED_COMMANDS.items()},
-                "sim_home": [s.sim_home_lat, s.sim_home_lon]}
+                "sim_home": [s.sim_home_lat, s.sim_home_lon],
+                "role": s.role, "mode_switch_allowed": s.mode_switch_allowed,
+                "connection": connection_info()}
+
+    def connection_info() -> dict:
+        """Connection details safe to show in the browser: no tokens, passwords or keys."""
+        cam = rt.camera
+        return {**rt.conn_settings, "retry_base_s": s.retry_base_s, "retry_max_s": s.retry_max_s,
+                "health_interval_s": s.health_interval_s,
+                "mavlink_connection": "built-in simulator (UDP)" if s.mode == "sim" else (
+                    "none (OFFLINE)" if s.mode == "offline" else s.mavlink_connection),
+                "mavlink_baud": s.mavlink_baud, "mavlink_port": rt.link.port,
+                "camera_mode": cam.mode, "camera_source": cam.source.split("@")[-1] if cam.mode == "builtin" else "",
+                "camera_stream_path": "/api/camera/stream" if cam.video else "",
+                "camera_off_reason": cam.off_reason, "gimbal": f"{s.siyi_ip}:{s.siyi_sdk_port}" if cam.gimbal else ""}
 
     def allow_param_writes() -> bool:
         import os
@@ -374,6 +431,7 @@ def create_app(s: Settings | None = None) -> FastAPI:
     def upload(req: UploadReq) -> dict:
         need_confirm(req.confirm)
         need_link()
+        need_fresh(req, required=False)
         if rt.transfer.busy():
             raise HTTPException(409, "Another transfer is running")
         parts = [p for p in req.parts if p in ("mission", "fence", "rally")]
@@ -416,6 +474,7 @@ def create_app(s: Settings | None = None) -> FastAPI:
     def clear(req: PartReq) -> dict:
         need_confirm(req.confirm)
         need_link()
+        need_fresh(req, required=False)
         if req.part not in ("mission", "fence", "rally"):
             raise HTTPException(400, "part must be mission, fence or rally")
         threading.Thread(target=rt.transfer.clear, args=(req.part,), daemon=True).start()
@@ -428,7 +487,8 @@ def create_app(s: Settings | None = None) -> FastAPI:
 
     @app.get("/api/vehicle/transfer", dependencies=A)
     def transfer_status() -> dict:
-        out: dict[str, Any] = {"status": rt.transfer.status, "result": {k: v for k, v in rt.transfer.last_result.items() if k != "data"}}
+        out: dict[str, Any] = {"status": rt.transfer.status, "result": {k: v for k, v in rt.transfer.last_result.items() if k != "data"},
+                               "confirmed": rt.transfer.copies_meta()}
         copies = rt.transfer.vehicle_copies
         if "mission" in copies:
             home, items = M.mission_wire_to_items(copies["mission"]) if copies["mission"] else (None, [])
@@ -446,6 +506,7 @@ def create_app(s: Settings | None = None) -> FastAPI:
             raise HTTPException(403, "Vehicle commands are disabled. Set ALLOW_VEHICLE_COMMANDS=true in .env to enable.")
         need_confirm(req.confirm)
         need_link()
+        need_fresh(req, required=True)
         c = rt.commands
         a = req.action
         rt.events.add("warning", "command", f"Operator requested: {a}" + (f" {req.mode}" if req.mode else ""))
@@ -666,6 +727,91 @@ def create_app(s: Settings | None = None) -> FastAPI:
         rt.events.add("warning", "sim", f"Injected simulated fault: {req.kind}")
         return {"ok": True}
 
+    # ------------------------------------------------------------------ connections / retry / diagnostics
+    @app.get("/api/connections", dependencies=A)
+    def connections() -> dict:
+        return {"subsystems": rt.connections.snapshot(), "settings": connection_info(), "role": s.role,
+                "mode": s.mode, "source": s.source_label, "mode_switch_allowed": s.mode_switch_allowed}
+
+    @app.post("/api/connections/{name}/retry", dependencies=A)
+    def connection_retry(name: str) -> dict:
+        """One real, bounded connection attempt (or joins the one already running). Never sends a
+        vehicle command and never enables commands."""
+        if name not in rt.connections.subs:
+            raise HTTPException(404, f"Unknown subsystem {name}")
+        r = rt.connections.retry_now(name)
+        rt.events.add("info" if r["ok"] else "warning", "connection",
+                      f"Retry {r['label']}: {r['state']}" + (" (joined running attempt)" if r["joined"] else ""))
+        return r
+
+    @app.put("/api/connections/settings", dependencies=A)
+    def connection_settings(req: ConnSettingsReq) -> dict:
+        try:
+            return rt.set_connection_settings(req.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/connections/test", dependencies=A)
+    def connection_test(req: ConnSettingsReq) -> dict:
+        """Test a Pi address without saving it (DNS + TCP/SSH banner + GCS health), bounded by timeouts."""
+        try:
+            host = C.validate_host(req.pi_host or rt.conn_settings["pi_host"])
+            ssh_port = C.validate_port(req.pi_ssh_port or rt.conn_settings["pi_ssh_port"], "SSH port")
+            gcs_port = C.validate_port(req.pi_gcs_port or rt.conn_settings["pi_gcs_port"], "GCS port")
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        out = {}
+        for name, r in (("pi_ssh", C.probe_ssh(host, ssh_port)), ("pi_service", C.probe_pi_service(host, gcs_port))):
+            out[name] = {"state": r.state, "detail": r.detail, "category": r.category, "causes": r.causes, "info": r.info,
+                         "ok": r.state in C.OK_STATES}
+        return {"host": host, **out}
+
+    @app.post("/api/mode", dependencies=A)
+    def mode_switch(req: ModeReq) -> dict:
+        need_confirm(req.confirm)
+        try:
+            return rt.switch_mode(req.mode)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.get("/api/diagnostics", dependencies=A)
+    def diagnostics() -> PlainTextResponse:
+        return PlainTextResponse(diagnostics_text())
+
+    def diagnostics_text() -> str:
+        import platform
+        st = rt.status()
+        cs = rt.conn_settings
+        lines = [f"AeroTHON GCS diagnostics  {time.strftime('%Y-%m-%d %H:%M:%S')}",
+                 f"version {VERSION} | mode {s.source_label} | role {s.role} | python {platform.python_version()} | {platform.platform()}",
+                 f"Pi host {cs['pi_host'] or '(not monitored)'} | SSH port {cs['pi_ssh_port']} | GCS port {cs['pi_gcs_port']}",
+                 f"vehicle commands {'enabled' if s.allow_vehicle_commands else 'disabled'} | retry {s.retry_base_s}-{s.retry_max_s} s", "",
+                 "Subsystems:"]
+        for c in st["connections"]:
+            age = f", last OK {time.time() - c['last_ok']:.0f} s ago" if c["last_ok"] else ", never OK"
+            lines.append(f"  {c['label']:<28} {c['state']:<12} {c['detail']}{age}"
+                         + ("" if c["enabled"] else " [not monitored]"))
+            for cause in c["causes"][:4] if c["state"] not in C.OK_STATES and c["enabled"] else []:
+                lines.append(f"      possible cause: {cause}")
+        lk = st["link"]
+        lines += ["", f"MAVLink: port {lk['port'] or '-'} | connected {lk['connected']} | error {lk['error'] or '-'} | "
+                      f"rx {lk['rx_rate']}/s | loss {lk['loss_pct']}% | reconnects {lk['reconnects']}",
+                  "", "Recent warnings/errors:"]
+        for r in ring.tail(25, 0, "warning"):
+            lines.append(f"  {time.strftime('%H:%M:%S', time.localtime(r['ts']))} {r['level']:<7} {r['message'][:200]}")
+        host = cs["pi_host"] or "ignite.local"
+        lines += ["", "Commands to run on the laptop (PowerShell):",
+                  f"  Resolve-DnsName {host}",
+                  f"  ping -4 {host}",
+                  f"  Test-NetConnection {host} -Port {cs['pi_ssh_port']}",
+                  f"  ssh -4 -p {cs['pi_ssh_port']} ignite@{host} 'systemctl status aerothon-gcs --no-pager'",
+                  "Commands to run on the Pi:",
+                  "  sudo systemctl status aerothon-gcs --no-pager ; journalctl -u aerothon-gcs -n 80 --no-pager",
+                  "  sudo systemctl enable --now ssh ; hostname -I"]
+        return "\n".join(lines) + "\n"
+
     # ------------------------------------------------------------------ map tile cache
     # Tiles are fetched on demand while online and kept on disk, so a field area that was viewed
     # once stays available offline. No bulk pre-download (OSM tile usage policy).
@@ -688,7 +834,9 @@ def create_app(s: Settings | None = None) -> FastAPI:
             with urllib.request.urlopen(req, timeout=6) as r:
                 data = r.read()
         except Exception as exc:
+            rt.report_tile(False, str(exc))
             raise HTTPException(504, f"Tile not cached and upstream unavailable: {exc}")
+        rt.report_tile(True)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400", "X-Tile-Cache": "miss"})
