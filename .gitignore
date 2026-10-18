@@ -1,0 +1,25 @@
+# secrets
+.env
+gcs_url.txt
+*token*.txt
+
+# runtime data (missions, logs, tlogs, parameter backups, database, tile cache)
+data/
+backend/data/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# node
+frontend/node_modules/
+# frontend/dist is committed on purpose so the Pi needs no Node.js
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

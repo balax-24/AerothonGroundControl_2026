@@ -1,0 +1,7 @@
+# Tested with Python 3.11 (Raspberry Pi OS Bookworm) and 3.13. aarch64 wheels exist for all of these.
+fastapi==0.143.3
+uvicorn[standard]==0.54.0
+pymavlink==2.4.50
+psutil==7.2.2
+pydantic==2.14.1
+pyserial==3.5
