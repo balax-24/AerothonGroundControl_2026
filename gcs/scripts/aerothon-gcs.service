@@ -1,0 +1,18 @@
+[Unit]
+Description=AeroTHON GCS backend (single MAVLink owner, camera relay, web UI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__/backend
+ExecStart=__DIR__/.venv/bin/python -m gcs.main
+Restart=on-failure
+RestartSec=3
+# uvicorn shuts down cleanly on SIGINT: closes the serial port, ends the flight recording.
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
