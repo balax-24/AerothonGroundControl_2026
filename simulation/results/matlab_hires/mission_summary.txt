@@ -1,0 +1,85 @@
+SkyScan Mission 2 - Simscape Multibody simulation
+Mission completed: YES   time 222 s (limit 15 min slot, script RTL at 810 s)
+Payload: released 0.56 m from the target code centre (final rest 1.15 m)
+Landing: 0.18 m from the take-off point
+Red-zone violations: 0
+Corridor clearance (drone edge to wall/obstacle): forward min 0.41 m, return min 0.10 m
+GPS bias up to 0.15 m (corrected by the banner + wall centring)
+Battery: 17 % used, min 14.77 V, peak 23.8 A;  max tilt 32 deg
+
+Time per phase:
+  WAIT                2.1 s
+  TAKEOFF             3.5 s
+  START_QR            3.3 s
+  APPROACH_FWD        1.8 s
+  ALIGN_FWD           2.5 s
+  DESCEND_FWD         3.3 s
+  CORRIDOR_FWD       23.1 s
+  CLIMB_SEARCH        5.5 s
+  SEARCH             16.7 s
+  INSPECT            61.3 s
+  DELIVER_CENTER      2.8 s
+  LOWER              22.6 s
+  RAISE              16.5 s
+  CLIMB_RETURN        3.5 s
+  APPROACH_RET        6.2 s
+  ALIGN_RET           2.8 s
+  DESCEND_RET         5.2 s
+  CORRIDOR_RET       26.3 s
+  CLIMB_HOME          1.6 s
+  GO_HOME             2.5 s
+  LAND                9.3 s
+  DONE                1.5 s
+
+Mission log:
+    2.0 s  TAKEOFF to 5 m
+    5.5 s  take-off done - to start QR
+    8.8 s  target stored (pattern of start code, = Q3)
+    8.8 s  approach forward corridor
+   10.7 s  look for the green banner
+   13.1 s  aligned on banner (lateral fix 0.27 m)
+   13.1 s  descend to corridor height
+   16.4 s  corridor: start (forward)
+   39.5 s  corridor: exit - climb to search height
+   45.0 s  search: 6 waypoints, spacing 9.4 m
+   45.0 s  search
+   45.0 s  code seen at (19.1, 6.0) - inspect
+   45.0 s  inspect
+   55.6 s  code no match (pattern 0.64)
+   55.6 s  resume search
+   57.0 s  code seen at (21.1, -1.9) - inspect
+   57.0 s  inspect
+   59.6 s  red zone seen -> no-go [24.0 3.0 30.4 9.3]
+   67.2 s  code no match (pattern 0.69)
+   67.2 s  resume search
+   71.2 s  code seen at (24.2, -4.8) - inspect
+   71.2 s  inspect
+   81.3 s  code no match (pattern 0.46)
+   81.3 s  resume search
+   83.7 s  code seen at (33.0, -7.0) - inspect
+   83.7 s  inspect
+   93.2 s  code no match (pattern 0.73)
+   93.2 s  resume search
+   97.8 s  code seen at (31.0, 7.9) - inspect
+   97.8 s  inspect
+  108.8 s  code no match (pattern 0.47)
+  108.8 s  resume search
+  113.1 s  code seen at (28.0, 3.1) - inspect
+  113.1 s  inspect
+  122.9 s  MATCH - target code found (pattern 0.94)
+  122.9 s  centre over the code
+  125.7 s  over target at 5.0 m - lowering
+  125.7 s  lower payload
+  148.2 s  payload on the ground - released, 0.56 m from the code centre
+  148.2 s  reel the hook in
+  164.8 s  climb, return lap
+  168.2 s  to the return corridor
+  174.5 s  look for the green banner
+  177.2 s  aligned on banner (lateral fix 0.29 m)
+  177.2 s  descend to corridor height
+  182.3 s  corridor: start (return, obstacles)
+  208.7 s  corridor: exit - climb
+  210.2 s  fly home
+  212.7 s  LAND
+  222.0 s  landed 0.16 m from the take-off point - disarmed
+  222.0 s  DONE

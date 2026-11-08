@@ -1,0 +1,182 @@
+# SkyScan Mission 2 configuration — Team Ignite Knights 4.0
+# Distances in metres, speeds in m/s, angles in degrees, times in seconds.
+# "ne: [north, east]" = offset from the take-off point. "latlon: [lat, lon]" = absolute GPS.
+# Values follow the organisers' "Field Properties & Dimensions" handout (received 25 Oct 2026).
+# (TBC) = still to confirm with the Technical Committee at registration on 29 Oct.
+
+connection:
+  fc: /dev/ttyAMA0            # CUAV X7+ TELEM2 -> Pi GPIO14/15 (UART0). /dev/ttyACM0 if you go back to USB
+  baud: 921600                # must match SERIAL2_BAUD = 921
+  sim_fc: udp:127.0.0.1:14550 # ArduPilot SITL / Mission Planner simulator
+
+start:
+  rc_channel: 8               # T12 switch that starts the mission (PWM above threshold = GO)
+  rc_threshold: 1700
+
+# ----------------------------- EVENT DAY -----------------------------
+# Preferred: enter the points in Mission Planner and write them to the FC (see README):
+#   Plan → waypoints WP1 forward-corridor entry, WP2 forward exit, WP3 return entry, WP4 return exit
+#   (optional WP5.. = delivery-zone corners), and the geofence under Plan → Fence.
+# The Pi reads them from the FC at start-up. The values below are only used if the FC has none.
+geometry:
+  forward_corridor:           # entry corridor, GREEN banners, take-off side -> delivery zone (no obstacles)
+    entry: {ne: [2.2, 2.0]}
+    exit:  {ne: [2.2, 8.7]}   # walls 22 ft (6.7 m) long; the handout's layout sketch says 10 m - survey it
+  return_corridor:            # exit corridor, BLUE banners, delivery zone -> take-off side (3 static obstacles)
+    entry: {ne: [-2.2, 8.7]}
+    exit:  {ne: [-2.2, 2.0]}
+  delivery_zone:              # only if neither waypoints nor fence give one
+    - {ne: [15.0, 12.0]}
+    - {ne: [15.0, 52.0]}
+    - {ne: [-15.0, 52.0]}
+    - {ne: [-15.0, 12.0]}
+  landing: null               # null = land where we took off
+
+target:
+  min_similarity: 0.80        # pattern match (skyscan/pattern.py). Bench on the organisers' sample + look-alikes
+                              #   (tools/test_pattern_match.py): same >= 0.96 (>= 0.90 with shadow/blur), different <= 0.68
+  reject_below: 0.70          # below this = clearly another code; between this and min_similarity = look again lower
+  fallback_min: 0.75          # no code passed? take the best one only if >= this ...
+  fallback_margin: 0.10       # ... and this far ahead of the next best
+  use_text: false             # organisers: QR codes carry NO data - match by pattern only. (true = decoded text may
+                              #   rule codes out; equal text still needs the pattern to agree)
+
+# ----------------------------- MISSION -----------------------------
+mission:
+  max_mission_s: 810          # 13.5 min, then RTL (slot is 15 min)
+  takeoff_alt: 5.0
+  qr_forward_m: 1.0
+  start_qr_timeout_s: 20
+  hover_decode_s: 1.5         # set delay over every QR before deciding
+  approach_alt: 5.0           # altitude while looking for the banner
+  approach_back_m: 4.0        # how far before the corridor entry to stop and look
+  corridor_alt: 1.4           # (TBC) walls 8 ft (2.44 m), obstacles 6 ft (1.83 m): fly below both so the
+                              #   scanning rangefinder sees walls AND obstacles. The layout sketch says
+                              #   "corridor height 10 ft" - ask whether flying over is allowed (it isn't, we assume)
+  search_alt: 10.0
+  confirm_alt: 5.5            # read / pattern-compare a code from here: finder rings are ~3 cm; reliable <= 7.5 m
+  drop_alt: 5.0
+  home_alt: 4.0
+  arrive_tol_m: 0.5
+  alt_tol_m: 0.35
+
+banner:                       # plain foam boards, 1" white border. Entry corridor GREEN #00B140, exit corridor
+                              # BLUE #0000FF. Arch board 11.5 x 1.5 ft over the opening + ground board 11.5 x 1 ft
+  gimbal_pitch_deg: -25       # tilt down from 5 m so both the ground banner and the arch are in view
+  timeout_s: 15
+  aligned_deg: 2.0
+  aligned_hold_s: 1.0
+  max_dev_deg: 25
+  hsv_low: [40, 90, 60]       # green #00B140 = OpenCV hue ~73; retune with tools/test_camera.py
+  hsv_high: [85, 255, 255]
+  blue_hsv_low: [100, 150, 60]   # blue #0000FF = OpenCV hue 120; high saturation so the sky is not picked
+  blue_hsv_high: [130, 255, 255]
+  min_area_frac: 0.004
+  min_aspect: 2.5             # boards are 11.5 x 1 ft and 11.5 x 1.5 ft (aspect 7.7-11.5; perspective lowers it)
+  min_fill: 0.6
+
+corridor:
+  width: 3.5                  # walls 11.5 ft (3.5 m) apart
+  length: 6.7                 # walls 22 ft long (layout sketch says 10 m); taken from the surveyed points when available
+  speed: 0.5
+  stop_dist: 1.8
+  slow_dist: 3.0
+  lookahead: 3.0
+  drone_half_width: 0.44      # 13" props on 551 mm wheelbase ≈ 0.88 m tip to tip
+  side_margin: 0.06
+  settle_s: 1.0               # set delay after stopping / after each sidestep
+  scan_sweeps: 2              # full sweeps to collect while stopped
+  max_attempts: 3
+  kp_lateral: 0.9
+  max_lateral_speed: 0.25
+  exit_margin: 1.5
+  max_time_s: 240            # 3 boards with back-offs can take ~2-3 min; the slot is 15 min
+
+search:
+  overlap: 0.2
+  inset_m: 2.0
+  red_margin_m: 1.5           # red zone is 10 ft x 10 ft (≈3 m) #FF0000 with a 1" white border
+  red_escape_speed: 1.5
+  red_escape_s: 3.0           # organisers allow 10 s; we get out faster
+  red_center_frac: 0.25
+  red_hsv1_low: [0, 150, 90]          # tight: orange/brown (hue 8-20) must NOT count as red
+  red_hsv1_high: [6, 255, 255]
+  red_hsv2_low: [172, 150, 90]
+  red_hsv2_high: [180, 255, 255]
+  red_min_fill: 0.7                    # blob must fill 70 % of its bounding box (a square panel)
+  red_min_area_frac: 0.004
+  passes: 2
+
+delivery:
+  center_tol_m: 0.2           # bullseye circle at the QR centre scores highest. QR = 1 m x 1 m, NO white border
+  center_hold_s: 1.0
+  kp_center: 0.5
+  max_center_speed: 0.4
+
+winch:                        # servo + spring mechanism (being built) on FC output SERVO9
+  channel: 9
+  pwm_idle: 1500
+  # Suggested build: 360° MG90S turning a 40 mm spool (~0.2 m/s), spring slack-latch hook at the
+  # line end. [pwm, seconds] steps — measure on the bench and replace these.
+  lower: [[1350, 24.0], [1500, 0]]
+  release_wait_s: 2.0
+  raise: [[1650, 25.0], [1500, 0]]
+
+camera:
+  rtsp: rtsp://192.168.144.25:8554/main.264
+  gimbal_ip: 192.168.144.25
+  gimbal_port: 37260
+  hfov_deg: 80.0              # calibrate: see README
+  image_top_is_forward: true
+
+lidar:
+  port: /dev/ttyAMA2          # Pi GPIO4 (TX) / GPIO5 (RX) — UART2, needs dtoverlay=uart2-pi5
+  baud: 115200
+  frame_rate_hz: 500
+  min_strength: 100
+  max_range: 12.0
+
+servo:
+  gpio: 18
+  pulse_min_us: 500           # pulse at -90°
+  pulse_max_us: 2500          # pulse at +90°
+  trim_deg: 0.0
+  invert: false               # flip if a box on the LEFT reads at negative angles
+  sweep_deg: 90
+  step_deg: 4
+  settle_s: 0.012
+  dwell_s: 0.006
+  slow_settle_s: 0.03
+
+# ----------------------------- TEST MODE (--test) -----------------------------
+# Start QR + several destination QRs on open ground. No corridors, no rangefinder.
+# The drone takes off, reads the start QR, searches a box ahead of its take-off heading,
+# centres on the matching code, descends to drop_alt, then flies back and lands.
+test:
+  area_forward_m: 3.0         # box starts this far in front of the take-off point
+  area_length_m: 14.0
+  area_width_m: 10.0
+  search_alt: 6.0             # lower than the real 10 m for small printed codes
+  deliver: false              # true once the payload servo exists; false = hover 5 s over the match
+  use_waypoints: false        # true = use Mission Planner waypoints (>=3) as the search area instead
+
+# ----------------------------- SIMULATION -----------------------------
+sim:                          # only used with --sim / --kinematic; positions are ne offsets from take-off
+  start_qr_text: "QR-17"
+  qrs:
+    - {text: "QR-04", ne: [-9.0, 19.0]}
+    - {text: "QR-22", ne: [-12.0, 48.0]}
+    - {text: "QR-09", ne: [3.0, 24.0]}
+    - {text: "QR-17", ne: [10.0, 36.0]}
+    - {text: "QR-31", ne: [5.0, 44.0]}
+  red_zones:
+    - [[-4.5, 37.0], [-4.5, 40.0], [-7.5, 40.0], [-7.5, 37.0]]
+  obstacles:                  # handout: 3 boards 3.5 ft (1.07 m) wide x 6 ft tall in the exit corridor. centre ne, size [dn, de]
+    - {ne: [-0.99, 7.2], size: [1.07, 0.1]}   # against the north wall
+    - {ne: [-2.20, 5.3], size: [1.07, 0.1]}   # dead centre: 1.21 m gap each side (worst case)
+    - {ne: [-3.41, 3.4], size: [1.07, 0.1]}   # against the south wall
+  test_qrs:                   # --kinematic --test: [metres forward, metres right] of the take-off point
+    - {text: "QR-04", fwd_right: [6.0, -3.0]}
+    - {text: "QR-09", fwd_right: [9.0, 3.0]}
+    - {text: "QR-17", fwd_right: [13.0, -2.0]}
+    - {text: "QR-22", fwd_right: [15.0, 3.5]}

@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkyScan Field Setup</title>
+<style>
+/* Layout: two columns — entry forms on the left, live map + checks + write/read actions on the right. */
+:root{
+  /* Team Ignite Knights: black + red. Warnings get their own amber so they never read as errors. */
+  --bg:#09090a; --panel:#131314; --panel-2:#1c1b1c; --line:#2e2a2b;
+  --fg:#f1eded; --muted:#9d9394; --accent:#d71f2c; --accent-hi:#ff3b47; --warn:#f2b33d;
+  --ok:#4fc08d; --bad:#ff5c66; --info:#5ab6d6; --fwd:#3fc06a; --ret:#f08a3c;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,Menlo,monospace;
+  --f-display:"Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);border-top:4px solid var(--accent);color:var(--fg);font:14px/1.45 var(--f-body)}
+.wrap{max-width:1400px;margin:0 auto;padding-inline:16px;padding-block:14px;display:flex;flex-direction:column;gap:12px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+h1{font-family:var(--f-display);font-size:26px;margin:0;letter-spacing:.02em;text-transform:uppercase}
+h1 b{color:var(--accent-hi);font-weight:inherit}
+.team{font-family:var(--f-display);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);border-left:3px solid var(--accent);padding-left:10px;line-height:1.2}
+.team b{color:var(--fg);font-weight:600}
+.tabs{display:flex;gap:6px}
+button,select,input,textarea{font:inherit;color:var(--fg);background:var(--panel-2);border:1px solid var(--line);border-radius:4px}
+button{padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tabs button{font-family:var(--f-mono);font-size:12.5px}
+.tabs button[aria-selected="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--panel-2));color:var(--fg)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.primary:hover:not(:disabled){background:var(--accent-hi);border-color:var(--accent-hi)}
+button.danger{border-color:var(--bad);color:var(--bad)}
+input,select{padding:5px 7px}
+input.num{width:100%;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;min-width:0}
+.card h2{font-family:var(--f-display);font-size:19px;margin:0 0 4px;letter-spacing:.04em;text-transform:uppercase}
+.card h2::before{content:"";display:inline-block;width:4px;height:.8em;background:var(--accent);margin-right:8px;vertical-align:-1px}
+.card .hint{color:var(--muted);font-size:12.5px;margin:0 0 10px;max-width:70ch}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.conn input{flex:1 1 220px;font-family:var(--f-mono)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-family:var(--f-mono);font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:3px;color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+.chip.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,transparent)}
+.chip.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,transparent)}
+table{width:100%;border-collapse:collapse}
+th{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:500;padding:4px 6px}
+td{padding:3px 6px;border-top:1px solid var(--line);vertical-align:middle}
+td.idx{font-family:var(--f-mono);color:var(--muted);width:2.5em}
+td.lbl{white-space:nowrap}
+td.act{white-space:nowrap;text-align:right;width:1%}
+.tbl{overflow-x:auto}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.small{font-size:12px;color:var(--muted)}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+textarea{width:100%;min-height:90px;padding:8px;font-family:var(--f-mono);font-size:12.5px}
+#map{width:100%;aspect-ratio:4/3;max-width:100%;display:block;background:#0c0b0c;border:1px solid var(--line);border-radius:4px}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.checks li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;font-size:13px}
+.checks .i-ok{color:var(--ok)} .checks .i-bad{color:var(--bad)} .checks .i-warn{color:var(--warn)}
+.log{font-family:var(--f-mono);font-size:12px;max-height:220px;overflow:auto;background:#070707;border:1px solid var(--line);border-radius:4px;padding:8px;white-space:pre-wrap}
+.log .ok{color:var(--ok)} .log .bad{color:var(--bad)} .log .warn{color:var(--warn)}
+.confirm{border:1px solid var(--accent);border-radius:4px;padding:10px;margin-top:10px;background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.confirm ul{margin:6px 0 10px;padding-left:18px}
+details summary{cursor:pointer;color:var(--muted)}
+@media (max-width:980px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SkyScan <b>Field Setup</b></h1>
+    <span class="team"><b>Ignite Knights 4.0</b><br>AT2026RC62 · AeroTHON 2026</span>
+    <div class="tabs" role="tablist" aria-label="Mission">
+      <button id="t1" role="tab">Mission 1 · Manual</button>
+      <button id="t2" role="tab">Mission 2 · Autonomous</button>
+    </div>
+    <span class="small" id="saved">Profile saved on this laptop</span>
+  </header>
+
+  <section class="card conn">
+    <h2>Drone link (through Mission Planner)</h2>
+    <p class="hint">In Mission Planner, connect to the drone as usual through the T12. Then press <b>Ctrl+F</b> → <b>MAVLink Mirror</b>,
+      choose <b>TCP Host</b>, port <b>14550</b>, tick <b>Write access</b>, and press Go. Then connect here.<br>Practising on Mission Planner's simulator? Use the same mirror, or connect straight to <span class="mono">tcp:127.0.0.1:5762</span>.</p>
+    <div class="row">
+      <label for="url" class="small">Address</label>
+      <input id="url" value="tcp:127.0.0.1:14550" spellcheck="false">
+      <button id="bConn" class="primary">Connect</button>
+      <button id="bDisc">Disconnect</button>
+    </div>
+    <div class="chips" id="chips"><span class="chip">not connected</span></div>
+  </section>
+
+  <div class="grid">
+    <div class="col">
+      <section class="card">
+        <h2>Geofence</h2>
+        <p class="hint" id="fenceHint">The organisers give 6–8 corner points, or you record them with the drone (escorted). Enter them in order around the field.</p>
+        <div class="tbl"><table><thead><tr><th>#</th><th>Latitude</th><th>Longitude</th><th></th></tr></thead><tbody id="fenceRows"></tbody></table></div>
+        <div class="row" style="margin-top:8px">
+          <button id="bFenceAdd">+ Add point</button>
+          <button id="bFenceRec">Record drone position (10 s)</button>
+          <button id="bPasteToggle">Paste a list</button>
+          <button id="bFenceClear" class="danger">Clear</button>
+        </div>
+        <div id="pasteBox" hidden style="margin-top:8px">
+          <textarea id="pasteText" placeholder="One point per line, e.g.&#10;12.959412, 80.199263&#10;12.959801 80.199771"></textarea>
+          <div class="row" style="margin-top:6px"><button id="bPasteApply">Use these points</button><span class="small" id="pasteMsg"></span></div>
+        </div>
+      </section>
+
+      <section class="card" id="m2Card">
+        <h2>Corridor points</h2>
+        <p class="hint">Stand the drone in the <b>centre of each corridor opening</b> and press Record. The Pi reads these as waypoints 1–4.
+          Forward = the green-banner corridor you fly out through; return = the one with obstacles you fly back through.</p>
+        <div class="tbl"><table><thead><tr><th></th><th>Point</th><th>Latitude</th><th>Longitude</th><th></th></tr></thead><tbody id="wpRows"></tbody></table></div>
+        <details style="margin-top:10px"><summary>Delivery-zone corners (optional)</summary>
+          <p class="hint" style="margin-top:6px">Leave empty and the search area is the part of the geofence beyond the forward-corridor exit. Add 3+ corners only if the organisers mark the zone separately.</p>
+          <div class="tbl"><table><thead><tr><th>#</th><th>Latitude</th><th>Longitude</th><th></th></tr></thead><tbody id="zoneRows"></tbody></table></div>
+          <div class="row" style="margin-top:8px"><button id="bZoneAdd">+ Add corner</button><button id="bZoneRec">Record drone position (10 s)</button></div>
+        </details>
+      </section>
+
+      <section class="card" id="m1Card">
+        <h2>Payload release switch</h2>
+        <p class="hint">In the manual mission the pilot opens the release with a T12 switch. The payload servo on output 9 will follow this channel.</p>
+        <div class="row"><label for="relCh">Release switch channel</label>
+          <select id="relCh"></select><span class="small" id="relNote"></span></div>
+      </section>
+
+      <section class="card">
+        <h2>Settings written to the flight controller</h2>
+        <p class="hint" id="paramHint"></p>
+        <div class="tbl"><table><thead><tr><th>Parameter</th><th>What it does</th><th>Write</th><th>On FC now</th></tr></thead><tbody id="paramRows"></tbody></table></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <h2>Map check</h2>
+        <svg id="map" viewBox="0 0 800 600" role="img" aria-label="Map of the entered points"></svg>
+        <div class="row small" style="margin-top:6px;gap:14px">
+          <span><span class="dot" style="background:#e3eaef"></span>Geofence</span>
+          <span class="m2only"><span class="dot" style="background:var(--fwd)"></span>Forward corridor</span>
+          <span class="m2only"><span class="dot" style="background:var(--ret)"></span>Return corridor</span>
+          <span class="m2only"><span class="dot" style="background:#4f8a46"></span>Search area</span>
+          <span><span class="dot" style="background:var(--accent-hi)"></span>Drone now</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Checks</h2>
+        <ul class="checks" id="checks"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Send to the drone</h2>
+        <div class="row">
+          <button id="bWrite" class="primary">Write to drone…</button>
+          <button id="bRead">Read back from drone</button>
+          <button id="bExport">Export Mission Planner files</button>
+        </div>
+        <div id="confirm" class="confirm" hidden></div>
+        <p class="small" style="margin:10px 0 6px">After writing, Mission Planner shows the new data when you press <b>Read</b> in its Plan screen (and <b>Download</b> under Fence). Don't press Write there afterwards, or it sends its old copy back.</p>
+        <div class="log" id="log" aria-live="polite"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+const $ = id => document.getElementById(id);
+const MODES = {0:"Stabilize",2:"AltHold",4:"Guided",5:"Loiter",6:"RTL",9:"Land",16:"PosHold"};
+const PRESETS = {
+  1: [
+    ["FLTMODE1",5,"Mode switch up"],["FLTMODE4",2,"Mode switch middle"],["FLTMODE6",6,"Mode switch down"],
+    ["FS_THR_ENABLE",1,"RTL if the RC link is lost"],["FS_GCS_ENABLE",1,"RTL if telemetry is lost"],
+    ["BATT_LOW_VOLT",14.0,"Low-battery level (V)"],["BATT_FS_LOW_ACT",2,"Low battery → RTL"],
+    ["BATT_CRT_VOLT",13.6,"Critical level (V)"],["BATT_FS_CRT_ACT",1,"Critical battery → land"],
+    ["FENCE_ENABLE",1,"Geofence on"],["FENCE_TYPE",7,"Ceiling + circle + polygon"],["FENCE_ACTION",1,"Breach → RTL"],
+    ["FENCE_ALT_MAX",10,"Ceiling (m)"],["FENCE_RADIUS",150,"Circle limit (m), polygon is tighter"],
+    ["RTL_ALT",800,"RTL climb height (cm)"],["SERVO9_FUNCTION",60,"Payload servo follows the release switch"]],
+  2: [
+    ["FLTMODE1",5,"Mode switch up = take over"],["FLTMODE4",4,"Mode switch middle = Pi flies"],["FLTMODE6",6,"Mode switch down = come home"],
+    ["FS_THR_ENABLE",1,"RTL if the RC link is lost"],["FS_GCS_ENABLE",1,"RTL if telemetry is lost"],
+    ["BATT_LOW_VOLT",14.0,"Low-battery level (V)"],["BATT_FS_LOW_ACT",2,"Low battery → RTL"],
+    ["BATT_CRT_VOLT",13.6,"Critical level (V)"],["BATT_FS_CRT_ACT",1,"Critical battery → land"],
+    ["FENCE_ENABLE",1,"Geofence on"],["FENCE_TYPE",7,"Ceiling + circle + polygon"],["FENCE_ACTION",1,"Breach → RTL"],
+    ["FENCE_ALT_MAX",15,"Ceiling (m)"],["FENCE_RADIUS",150,"Circle limit (m), polygon is tighter"],
+    ["RTL_ALT",1200,"RTL climb height (cm), above the corridor walls"],["SERVO9_FUNCTION",0,"Payload servo driven by the Pi"]]
+};
+const WP_NAMES = [["Forward entry","take-off side","var(--fwd)"],["Forward exit","delivery-zone side","var(--fwd)"],
+                  ["Return entry","delivery-zone side","var(--ret)"],["Return exit","take-off side","var(--ret)"]];
+
+/* ---------- state ---------- */
+const blank = () => ({
+  mission: 2, url: "tcp:127.0.0.1:14550",
+  m1: {fence: [], relCh: 10, params: {}},
+  m2: {fence: [], wps: [{},{},{},{}], zone: [], params: {}}
+});
+let S = blank(), fcNow = {}, status = {}, busy = false;
+const md = () => S["m"+S.mission];
+const paramsFor = m => PRESETS[m].map(([n,v,d]) => [n, (S["m"+m].params[n] ?? v), d]);
+
+function log(text, kind){ const el=$("log"); const line=document.createElement("div"); if(kind) line.className=kind;
+  line.textContent=`${new Date().toLocaleTimeString()}  ${text}`; el.appendChild(line); el.scrollTop=el.scrollHeight; }
+async function api(path, body){
+  const r = await fetch(path, body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({error:"bad reply"}));
+  if(!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+let saveT=null;
+function save(){ clearTimeout(saveT); saveT=setTimeout(()=>api("/api/profile", S).then(()=>$("saved").textContent="Profile saved on this laptop · "+new Date().toLocaleTimeString()).catch(()=>{}), 400); }
+
+/* ---------- geometry (flat earth, metres) ---------- */
+const R=6378137;
+function origin(){ const pts=[...md().fence, ...(S.mission===2?md().wps.filter(v):[])];
+  if(pts.length) return {lat:pts.reduce((a,p)=>a+p.lat,0)/pts.length, lon:pts.reduce((a,p)=>a+p.lon,0)/pts.length};
+  return status.lat ? {lat:status.lat, lon:status.lon} : null; }
+const v = p => p && isFinite(p.lat) && isFinite(p.lon) && p.lat!==null && Math.abs(p.lat)<=90 && Math.abs(p.lon)<=180 && (p.lat||p.lon);
+const ne = (o,p) => [(p.lat-o.lat)*Math.PI/180*R, (p.lon-o.lon)*Math.PI/180*R*Math.cos(o.lat*Math.PI/180)];
+const dist = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const bearing = (a,b) => Math.atan2(b[1]-a[1], b[0]-a[0]);
+function inPoly(p, poly){ let c=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const [yi,xi]=poly[i],[yj,xj]=poly[j];
+  if((xi>p[1])!==(xj>p[1]) && p[0] < (yj-yi)*(p[1]-xi)/(xj-xi+1e-12)+yi) c=!c; } return c; }
+function area(poly){ let a=0; for(let i=0;i<poly.length;i++){const [x1,y1]=poly[i],[x2,y2]=poly[(i+1)%poly.length]; a+=x1*y2-x2*y1;} return Math.abs(a)/2; }
+function clipAhead(poly, o, h){ const c=Math.cos(h), s=Math.sin(h), d=p=>(p[0]-o[0])*c+(p[1]-o[1])*s, out=[];
+  for(let i=0;i<poly.length;i++){ const a=poly[i], b=poly[(i+1)%poly.length], da=d(a), db=d(b);
+    if(da>=0) out.push(a); if((da>=0)!==(db>=0)){ const t=da/(da-db); out.push([a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t]); } }
+  return out; }
+
+/* ---------- rendering ---------- */
+function ptRow(list, i, opts){
+  const p=list[i]||{}, tr=document.createElement("tr");
+  tr.innerHTML = (opts.label ? `<td class="idx"><span class="dot" style="background:${opts.color}"></span></td><td class="lbl">${opts.label}<div class="small">${opts.sub}</div></td>`
+                             : `<td class="idx">${i+1}</td>`) +
+    `<td><input class="num" aria-label="latitude" value="${p.lat??""}" placeholder="12.9594141"></td>
+     <td><input class="num" aria-label="longitude" value="${p.lon??""}" placeholder="80.1992630"></td>
+     <td class="act"><button title="Record the drone's position here (10 s average)">Record</button>${opts.removable?' <button title="Remove" aria-label="Remove point">✕</button>':""}</td>`;
+  const [la, lo] = tr.querySelectorAll("input"), btns = tr.querySelectorAll("button");
+  const upd = () => { list[i] = {lat: parseFloat(la.value), lon: parseFloat(lo.value)}; save(); draw(); checks(); };
+  la.onchange = lo.onchange = upd;
+  btns[0].onclick = () => record(btns[0], r => { list[i] = {lat:r.lat, lon:r.lon}; renderAll(); });
+  if(opts.removable) btns[1].onclick = () => { list.splice(i,1); save(); renderAll(); };
+  return tr;
+}
+function renderPoints(){
+  const fr=$("fenceRows"); fr.innerHTML="";
+  md().fence.forEach((_,i)=>fr.appendChild(ptRow(md().fence,i,{removable:true})));
+  if(!md().fence.length) fr.innerHTML=`<tr><td colspan="4" class="small">No points yet.</td></tr>`;
+  if(S.mission===2){
+    const wr=$("wpRows"); wr.innerHTML="";
+    WP_NAMES.forEach(([n,s,c],i)=>wr.appendChild(ptRow(md().wps,i,{label:`WP${i+1} · ${n}`,sub:s,color:c})));
+    const zr=$("zoneRows"); zr.innerHTML="";
+    md().zone.forEach((_,i)=>zr.appendChild(ptRow(md().zone,i,{removable:true})));
+  }
+}
+function renderParams(){
+  const m=S.mission, tb=$("paramRows"); tb.innerHTML="";
+  if(m===1){ const ch=S.m1.relCh; S.m1.params.SERVO9_FUNCTION = 50+ch; }
+  paramsFor(m).forEach(([n,val,d])=>{
+    const tr=document.createElement("tr"), now=fcNow[n];
+    const isMode=n.startsWith("FLTMODE");
+    const cell = isMode ? `<select aria-label="${n}">${Object.entries(MODES).map(([k,t])=>`<option value="${k}" ${+k===+val?"selected":""}>${t}</option>`).join("")}</select>`
+                        : `<input class="num" aria-label="${n}" value="${val}" ${n==="SERVO9_FUNCTION"&&m===1?"disabled":""}>`;
+    const nowTxt = now===undefined ? "—" : now===null ? "?" : (isMode ? (MODES[now]??now) : +now.toFixed(3));
+    const same = now!==undefined && now!==null && Math.abs(now-val)<1e-3;
+    tr.innerHTML=`<td class="mono">${n}</td><td class="small">${d}</td><td style="width:8.5em">${cell}</td><td class="mono" style="color:${now===undefined?"var(--muted)":same?"var(--ok)":"var(--warn)"}">${nowTxt}</td>`;
+    const inp=tr.querySelector("input,select");
+    inp.onchange=()=>{ S["m"+m].params[n]=parseFloat(inp.value); save(); renderParams(); };
+    tb.appendChild(tr);
+  });
+  $("paramHint").textContent = m===1
+    ? "Manual mission preset. The pilot chooses the modes; these are suggestions. The 'On FC now' column fills in after Read back."
+    : "Autonomous preset: middle switch = Guided (the Pi flies), up = Loiter to take over, down = RTL. 'On FC now' fills in after Read back.";
+}
+function renderMission(){
+  const m=S.mission;
+  $("t1").setAttribute("aria-selected", m===1); $("t2").setAttribute("aria-selected", m===2);
+  $("m2Card").hidden = m!==2; $("m1Card").hidden = m!==1;
+  document.querySelectorAll(".m2only").forEach(e=>e.hidden = m!==2);
+  $("fenceHint").textContent = m===1
+    ? "The manual course has its own geofence. Enter the organisers' points, or record them with the drone (escorted)."
+    : "The organisers give 6–8 corner points around the whole field (take-off, both corridors, delivery zone), or you record them with the drone (escorted). Enter them in order around the field.";
+  $("relCh").innerHTML = [6,7,8,9,10,11,12].map(c=>`<option value="${c}" ${c===S.m1.relCh?"selected":""}>Channel ${c}</option>`).join("");
+  $("relNote").textContent = `→ SERVO9_FUNCTION = ${50+S.m1.relCh} (RCIN${S.m1.relCh})`;
+  $("url").value = S.url;
+}
+function renderAll(){ renderMission(); renderPoints(); renderParams(); draw(); checks(); save(); }
+
+/* ---------- map ---------- */
+function draw(){
+  const svg=$("map"), o=origin(); const Wd=800, Ht=600;
+  if(!o){ svg.innerHTML=`<text x="400" y="300" fill="#9d9394" text-anchor="middle" font-size="18">Enter or record points to see them here</text>`; return; }
+  const F=md().fence.filter(v).map(p=>ne(o,p));
+  const W=S.mission===2 ? md().wps.map(p=>v(p)?ne(o,p):null) : [];
+  const Z=S.mission===2 ? md().zone.filter(v).map(p=>ne(o,p)) : [];
+  const drone = status.lat ? ne(o,{lat:status.lat,lon:status.lon}) : null;
+  const all=[...F, ...W.filter(Boolean), ...Z, ...(drone?[drone]:[])]; if(!all.length){ svg.innerHTML=""; return; }
+  let minN=Math.min(...all.map(p=>p[0])), maxN=Math.max(...all.map(p=>p[0])), minE=Math.min(...all.map(p=>p[1])), maxE=Math.max(...all.map(p=>p[1]));
+  const span=Math.max(maxN-minN, maxE-minE, 20)*1.15, cN=(minN+maxN)/2, cE=(minE+maxE)/2, sc=Math.min(Wd,Ht)/span;
+  const X=p=>Wd/2+(p[1]-cE)*sc, Y=p=>Ht/2-(p[0]-cN)*sc, pts=a=>a.map(p=>`${X(p).toFixed(1)},${Y(p).toFixed(1)}`).join(" ");
+  let g="";
+  const step = [5,10,20,50,100].find(s=>s*sc>60) || 100;           // grid + scale bar
+  for(let e=Math.floor((cE-span)/step)*step; e<cE+span; e+=step) g+=`<line x1="${X([0,e])}" y1="0" x2="${X([0,e])}" y2="${Ht}" stroke="#201d1e"/>`;
+  for(let n=Math.floor((cN-span)/step)*step; n<cN+span; n+=step) g+=`<line x1="0" y1="${Y([n,0])}" x2="${Wd}" y2="${Y([n,0])}" stroke="#201d1e"/>`;
+  g+=`<line x1="20" y1="${Ht-20}" x2="${20+step*sc}" y2="${Ht-20}" stroke="#e3eaef" stroke-width="2"/><text x="20" y="${Ht-28}" fill="#e3eaef" font-size="13" font-family="monospace">${step} m</text>`;
+  g+=`<text x="${Wd-24}" y="34" fill="#e3eaef" font-size="16" text-anchor="middle" font-family="monospace">N</text><line x1="${Wd-24}" y1="40" x2="${Wd-24}" y2="62" stroke="#e3eaef" stroke-width="2"/>`;
+  if(S.mission===2 && F.length>=3 && W[0] && W[1]){
+    const h=bearing(W[0],W[1]); const zone = Z.length>=3 ? Z : clipAhead(F, [W[1][0]+1.5*Math.cos(h), W[1][1]+1.5*Math.sin(h)], h);
+    if(zone.length>=3) g+=`<polygon points="${pts(zone)}" fill="#4f8a46" fill-opacity="0.35" stroke="#7fbf73" stroke-dasharray="6 4"/>`;
+  }
+  if(F.length>=2) g+=`<polygon points="${pts(F)}" fill="#e3eaef" fill-opacity="0.05" stroke="#e3eaef" stroke-width="2" stroke-dasharray="8 5"/>`;
+  F.forEach((p,i)=>g+=`<circle cx="${X(p)}" cy="${Y(p)}" r="4" fill="#e3eaef"/><text x="${X(p)+7}" y="${Y(p)-7}" fill="#e3eaef" font-size="12" font-family="monospace">F${i+1}</text>`);
+  const arrow=(a,b,col,lab)=>{ if(!a||!b) return; g+=`<line x1="${X(a)}" y1="${Y(a)}" x2="${X(b)}" y2="${Y(b)}" stroke="${col}" stroke-width="5" marker-end="url(#ah${col==='#3fc06a'?'f':'r'})"/>
+     <text x="${(X(a)+X(b))/2+8}" y="${(Y(a)+Y(b))/2-8}" fill="${col}" font-size="13" font-family="monospace">${lab} ${dist(a,b).toFixed(1)} m</text>`; };
+  g = `<defs><marker id="ahf" markerWidth="8" markerHeight="8" refX="5" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#3fc06a"/></marker>
+       <marker id="ahr" markerWidth="8" markerHeight="8" refX="5" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#f08a3c"/></marker></defs>` + g;
+  arrow(W[0],W[1],"#3fc06a","forward"); arrow(W[2],W[3],"#f08a3c","return");
+  W.forEach((p,i)=>{ if(p) g+=`<circle cx="${X(p)}" cy="${Y(p)}" r="5" fill="${i<2?'#3fc06a':'#f08a3c'}"/><text x="${X(p)+8}" y="${Y(p)+14}" fill="#e3eaef" font-size="12" font-family="monospace">WP${i+1}</text>`; });
+  if(drone){ const hd=(status.heading||0)*Math.PI/180; g+=`<circle cx="${X(drone)}" cy="${Y(drone)}" r="7" fill="#ff3b47" stroke="#fff" stroke-width="1.5"/>
+     <line x1="${X(drone)}" y1="${Y(drone)}" x2="${X(drone)+Math.sin(hd)*20}" y2="${Y(drone)-Math.cos(hd)*20}" stroke="#ff3b47" stroke-width="3"/>`; }
+  svg.innerHTML=g;
+}
+
+/* ---------- checks ---------- */
+function checks(){
+  const out=[], add=(k,t)=>out.push([k,t]), o=origin(), m=S.mission;
+  const F=o?md().fence.filter(v).map(p=>ne(o,p)):[];
+  if(md().fence.length && F.length!==md().fence.length) add("bad", "Some geofence rows are empty or not valid numbers.");
+  if(F.length<3) add("bad", "Geofence needs at least 3 points (the organisers give 6–8)."); else add("ok", `Geofence: ${F.length} points, ${area(F).toFixed(0)} m².`);
+  if(status.lat && F.length>=3){ inPoly(ne(o,{lat:status.lat,lon:status.lon}),F) ? add("ok","Drone is inside the geofence.") : add("bad","Drone is OUTSIDE the geofence: it won't arm (or will RTL at once)."); }
+  if(status.connected && status.sats!==null && status.sats<10) add("warn", `Only ${status.sats} GPS satellites. Wait for 10+ before recording points.`);
+  if(m===2){
+    const W=md().wps.map(p=>v(p)?ne(o,p):null);
+    if(W.some(p=>!p)) add("bad", "Record all four corridor points (WP1–WP4).");
+    else {
+      const lf=dist(W[0],W[1]), lr=dist(W[2],W[3]);
+      [["Forward",lf],["Return",lr]].forEach(([n,l])=> (l<3||l>15) ? add("warn",`${n} corridor is ${l.toFixed(1)} m long. Expected 5 or 10 m: check the points.`) : add("ok",`${n} corridor ${l.toFixed(1)} m long.`));
+      const hf=bearing(W[0],W[1]), hr=bearing(W[2],W[3]); let dd=Math.abs(((hf-hr+3*Math.PI)%(2*Math.PI))-Math.PI)*180/Math.PI;
+      dd>155 ? add("ok", `Corridors run opposite ways (within ${(180-dd).toFixed(0)}° of parallel).`) : add("warn","Forward and return corridors should run in opposite directions: are WP3/WP4 swapped?");
+      const gap = dist([(W[0][0]+W[1][0])/2,(W[0][1]+W[1][1])/2],[(W[2][0]+W[3][0])/2,(W[2][1]+W[3][1])/2]);
+      add(gap>1.2&&gap<10?"ok":"warn", `Corridors are ${gap.toFixed(1)} m apart (centre to centre).`);
+      if(F.length>=3){ const outside=W.filter(p=>!inPoly(p,F)).length; outside ? add("bad",`${outside} corridor point(s) are outside the geofence.`) : add("ok","All corridor points are inside the geofence.");
+        const zone = md().zone.filter(v).length>=3 ? md().zone.filter(v).map(p=>ne(o,p)) : clipAhead(F,[W[1][0]+1.5*Math.cos(hf),W[1][1]+1.5*Math.sin(hf)],hf);
+        const a=zone.length>=3?area(zone):0; a>200 ? add("ok",`Search area ${a.toFixed(0)} m² (rulebook zone is 40 × 30 m = 1200 m²).`) : add("bad","Search area beyond the forward exit is too small: check the fence and WP2.");
+      }
+    }
+  } else add("ok", `Payload release on channel ${S.m1.relCh}.`);
+  $("checks").innerHTML = out.map(([k,t])=>`<li><span class="i-${k}">${k==="ok"?"✓":k==="bad"?"✕":"!"}</span><span>${t}</span></li>`).join("");
+  return out;
+}
+
+/* ---------- drone actions ---------- */
+async function record(btn, done){
+  if(!status.connected){ log("Connect to the drone first.", "bad"); return; }
+  const txt=btn.textContent; btn.disabled=true; let n=10; btn.textContent=`${n} s…`;
+  const tick=setInterval(()=>{ n--; if(n>0) btn.textContent=`${n} s…`; },1000);
+  try{ const r=await api("/api/record",{seconds:10}); done(r);
+       log(`Recorded ${r.lat.toFixed(7)}, ${r.lon.toFixed(7)} · ${r.samples} samples · spread ${r.spread_m} m`, r.spread_m>1.5?"warn":"ok"); }
+  catch(e){ log("Record failed: "+e.message,"bad"); }
+  finally{ clearInterval(tick); btn.disabled=false; btn.textContent=txt; }
+}
+function payload(){
+  const m=S.mission, d=md();
+  return { mission:m, fence:d.fence.filter(v),
+           waypoints: m===2 ? [...d.wps, ...d.zone.filter(v)] .filter(v) : [],
+           wp_alt: 5, params: Object.fromEntries(paramsFor(m).map(([n,val])=>[n,+val])),
+           home: status.lat ? {lat:status.lat, lon:status.lon} : null };
+}
+$("bWrite").onclick=()=>{
+  const bad=checks().filter(c=>c[0]==="bad"), p=payload(), box=$("confirm");
+  if(S.mission===2 && md().wps.filter(v).length<4){ log("Record all four corridor points before writing (the Pi needs WP1–WP4 in order).","bad"); return; }
+  if(p.fence.length<3){ log("The geofence needs at least 3 points before writing.","bad"); return; }
+  box.hidden=false;
+  box.innerHTML=`<b>Write this to the drone?</b><ul>
+    <li>Geofence: ${p.fence.length} points</li>
+    ${S.mission===2?`<li>Waypoints: ${p.waypoints.length} (WP1–4 corridor${p.waypoints.length>4?" + zone corners":""}) · the Pi reads these, they are never flown in AUTO</li>`:"<li>Waypoints: left as they are</li>"}
+    <li>${Object.keys(p.params).length} parameters (Mission ${S.mission} preset)</li></ul>
+    ${bad.length?`<p style="color:var(--bad);margin:0 0 8px">${bad.length} check(s) failed. Fix them first, or write anyway.</p>`:""}
+    <div class="row"><button class="primary" id="bGo">Write now</button><button id="bCancel">Cancel</button></div>`;
+  $("bCancel").onclick=()=>box.hidden=true;
+  $("bGo").onclick=async()=>{ box.hidden=true; if(busy) return; busy=true; log(`Writing Mission ${S.mission} setup…`);
+    try{ const r=await api("/api/upload",p); r.steps.forEach(s=>log(s, s.includes("✗")?"bad":"ok")); log("Done. Reading back to verify…"); await readBack(); }
+    catch(e){ log("Write failed: "+e.message,"bad"); } finally{ busy=false; } };
+};
+async function readBack(){
+  try{ const r=await api("/api/read",{params:PRESETS[S.mission].map(x=>x[0])}); fcNow=r.params; renderParams();
+    const o=origin(), cmp=(a,b)=>a.length===b.length && a.every((p,i)=>!o||dist(ne(o,p),ne(o,b[i]))<0.3);
+    const p=payload();
+    log(`FC geofence: ${r.fence.length} points ${cmp(r.fence,p.fence)?"= matches this page ✓":"≠ differs from this page"}`, cmp(r.fence,p.fence)?"ok":"warn");
+    if(S.mission===2) log(`FC waypoints: ${r.waypoints.length} ${cmp(r.waypoints,p.waypoints)?"= matches this page ✓":"≠ differs from this page"}`, cmp(r.waypoints,p.waypoints)?"ok":"warn");
+    return r;
+  }catch(e){ log("Read failed: "+e.message,"bad"); }
+}
+$("bRead").onclick=async()=>{ if(busy) return; busy=true; log("Reading fence, waypoints and parameters from the drone…"); try{ await readBack(); } finally{ busy=false; } };
+$("bExport").onclick=async()=>{ try{ const r=await api("/api/export",payload());
+  log("Saved Mission Planner files in skyscan/gcs/exports:","ok"); r.files.forEach(f=>{ const el=document.createElement("div"); el.innerHTML=`  <a href="/exports/${encodeURIComponent(f)}" style="color:var(--info)">${f}</a>`; $("log").appendChild(el); });
+  }catch(e){ log("Export failed: "+e.message,"bad"); } };
+
+/* ---------- inputs ---------- */
+$("t1").onclick=()=>{ S.mission=1; fcNow={}; renderAll(); };
+$("t2").onclick=()=>{ S.mission=2; fcNow={}; renderAll(); };
+$("bFenceAdd").onclick=()=>{ md().fence.push({}); renderAll(); };
+$("bFenceRec").onclick=e=>record(e.target, r=>{ md().fence.push({lat:r.lat,lon:r.lon}); renderAll(); });
+$("bFenceClear").onclick=()=>{ if(!md().fence.length) return; md().fence=[]; renderAll(); log("Geofence list cleared (not yet written to the drone)."); };
+$("bPasteToggle").onclick=()=>$("pasteBox").hidden=!$("pasteBox").hidden;
+$("bPasteApply").onclick=()=>{ const pts=$("pasteText").value.split(/\n+/).map(l=>l.match(/(-?\d+(?:\.\d+)?)[\s,;]+(-?\d+(?:\.\d+)?)/)).filter(Boolean)
+    .map(m=>({lat:+m[1],lon:+m[2]})).filter(v);
+  if(!pts.length){ $("pasteMsg").textContent="No 'lat, lon' pairs found."; return; }
+  md().fence=pts; $("pasteMsg").textContent=`${pts.length} points loaded.`; renderAll(); };
+$("bZoneAdd").onclick=()=>{ S.m2.zone.push({}); renderAll(); };
+$("bZoneRec").onclick=e=>record(e.target, r=>{ S.m2.zone.push({lat:r.lat,lon:r.lon}); renderAll(); });
+$("relCh").onchange=e=>{ S.m1.relCh=+e.target.value; renderAll(); };
+$("url").onchange=e=>{ S.url=e.target.value.trim(); save(); };
+$("bConn").onclick=async()=>{ S.url=$("url").value.trim(); save(); try{ await api("/api/connect",{url:S.url}); log("Connecting to "+S.url+" …"); }catch(e){ log("Connect failed: "+e.message,"bad"); } };
+$("bDisc").onclick=async()=>{ await api("/api/disconnect",{}).catch(()=>{}); log("Disconnected."); };
+
+/* ---------- live status ---------- */
+let wasConn=false;
+async function poll(){
+  try{ status=await api("/api/status"); }catch(e){ status={connected:false,error:"app server not running"}; }
+  const c=[]; const chip=(t,k)=>c.push(`<span class="chip ${k||""}">${t}</span>`);
+  if(status.connected){
+    chip("link OK","ok"); chip(status.mode, ""); chip(status.armed?"ARMED":"disarmed", status.armed?"bad":"ok");
+    chip(`GPS fix ${status.fix??"?"} · ${status.sats??"?"} sats${status.hdop?` · HDOP ${status.hdop.toFixed(1)}`:""}`, status.fix>=3&&status.sats>=10?"ok":"warn");
+    if(status.batt) chip(`${status.batt.toFixed(2)} V`, status.batt>14.5?"ok":"warn");
+    if(status.lat) chip(`${status.lat.toFixed(7)}, ${status.lon.toFixed(7)}`);
+  } else chip(status.error ? `not connected · ${status.error}` : (status.url?"waiting for the drone's heartbeat…":"not connected"), status.url?"warn":"");
+  $("chips").innerHTML=c.join("");
+  if(status.connected!==wasConn){ wasConn=status.connected; log(status.connected?"Drone link up.":"Drone link down.", status.connected?"ok":"warn"); }
+  draw(); if(status.connected) checks();
+}
+setInterval(poll, 1000);
+
+/* ---------- start ---------- */
+api("/api/profile").then(p=>{ if(p && p.m2){ S=Object.assign(blank(), p); S.m1=Object.assign(blank().m1,p.m1); S.m2=Object.assign(blank().m2,p.m2);
+  while(S.m2.wps.length<4) S.m2.wps.push({}); } renderAll(); poll(); }).catch(()=>{ renderAll(); poll(); });
+})();
+</script>
+</body>
+</html>

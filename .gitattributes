@@ -1,0 +1,23 @@
+# Normalise text files to LF in the repository.
+* text=auto
+
+# Files that run on the Raspberry Pi must keep LF even on a Windows checkout,
+# because the deploy scripts copy them straight from this folder.
+*.sh        text eol=lf
+*.service   text eol=lf
+*.conf      text eol=lf
+*.parm      text eol=lf
+
+# Batch files need CRLF (goto labels can break with LF only).
+# The gcs/scripts .cmd and .ps1 files are stored with CRLF already, so text=auto leaves them alone.
+*.bat       text eol=crlf
+
+# Binary files.
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.pdf       binary
+*.pt        binary
+*.zip       binary
+*.npy       binary
+*.ncnn.bin  binary

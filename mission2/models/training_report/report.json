@@ -1,0 +1,207 @@
+{
+  "dataset": {
+    "real_gate_images": 5628,
+    "real_gate_boxes": 9844,
+    "real_qr_images": 4162,
+    "real_qr_boxes": 6935,
+    "synth_images": 4000,
+    "synth_boxes": 5471,
+    "sources": [
+      {
+        "dataset": "maksim-isayenka-6bugh/racing-gate",
+        "images": 579,
+        "boxes": 956,
+        "classes": [
+          "Racing-Gate"
+        ]
+      },
+      {
+        "dataset": "maksim-isayenka-6bugh/racing-gate-pose",
+        "images": 1200,
+        "boxes": 1475,
+        "classes": [
+          "Gate"
+        ]
+      },
+      {
+        "dataset": "catdetector-n8q8u/drone-racing-fp7h6",
+        "images": 180,
+        "boxes": 148,
+        "classes": [
+          "gate",
+          "stop"
+        ]
+      },
+      {
+        "dataset": "droneracing-wbcho/drone-racing-w12mm",
+        "images": 100,
+        "boxes": 26,
+        "classes": [
+          "flag",
+          "gate",
+          "red",
+          "yellow"
+        ]
+      },
+      {
+        "dataset": "research-l313b/gate-jdfhj",
+        "images": 991,
+        "boxes": 2200,
+        "classes": [
+          "racing-gate"
+        ]
+      },
+      {
+        "dataset": "airsim-gate/airsim-drone-gate",
+        "images": 215,
+        "boxes": 214,
+        "classes": [
+          "gate"
+        ]
+      },
+      {
+        "dataset": "lebeast/fpv-gate-detection-g5tsl",
+        "images": 520,
+        "boxes": 1057,
+        "classes": [
+          "FPV_gate"
+        ]
+      },
+      {
+        "dataset": "therealspotter/fpv-gate-pose-detection",
+        "images": 156,
+        "boxes": 0,
+        "classes": [
+          "flagpole",
+          "square"
+        ]
+      },
+      {
+        "dataset": "gate-detection/gate-detection-skm4m",
+        "images": 672,
+        "boxes": 1105,
+        "classes": [
+          "FLAG",
+          "GATE",
+          "HURDLE"
+        ]
+      },
+      {
+        "dataset": "aims-jfby6/drone-racing-wuatr",
+        "images": 508,
+        "boxes": 1659,
+        "classes": [
+          "ringb",
+          "ringg",
+          "ringr"
+        ]
+      },
+      {
+        "dataset": "aims-akfyb/drone-racing-okmii",
+        "images": 507,
+        "boxes": 1004,
+        "classes": [
+          "ringb",
+          "ringg",
+          "ringr"
+        ]
+      },
+      {
+        "dataset": "lihang-xu/qr-code-oerhe",
+        "images": 562,
+        "boxes": 1258,
+        "classes": [
+          "QR_CODE"
+        ]
+      },
+      {
+        "dataset": "krkkale-niversitesi-pnmrg/qr-code-ee1km",
+        "images": 1200,
+        "boxes": 2177,
+        "classes": [
+          "QR_CODE",
+          "qr_code",
+          "qrcode"
+        ]
+      },
+      {
+        "dataset": "class-akmwv/qr-code-80bee",
+        "images": 1200,
+        "boxes": 2073,
+        "classes": [
+          "qr_code"
+        ]
+      },
+      {
+        "dataset": "petrecognition/qr-code-g5n7b",
+        "images": 1200,
+        "boxes": 1427,
+        "classes": [
+          "QR-Code"
+        ]
+      }
+    ],
+    "train_images": 11732,
+    "val_images": 1326,
+    "test_images": 732
+  },
+  "model": "YOLOv8n",
+  "imgsz": 640,
+  "epochs_max": 60,
+  "val": {
+    "precision": 0.918,
+    "recall": 0.913,
+    "mAP50": 0.908,
+    "mAP50_95": 0.806,
+    "per_class": {
+      "obstacle": {
+        "P": 0.942,
+        "R": 0.957,
+        "mAP50": 0.963
+      },
+      "gate": {
+        "P": 0.923,
+        "R": 0.943,
+        "mAP50": 0.939
+      },
+      "gate_square": {
+        "P": 0.837,
+        "R": 0.805,
+        "mAP50": 0.781
+      },
+      "qr": {
+        "P": 0.97,
+        "R": 0.948,
+        "mAP50": 0.951
+      }
+    }
+  },
+  "test": {
+    "precision": 0.953,
+    "recall": 0.971,
+    "mAP50": 0.97,
+    "mAP50_95": 0.849,
+    "per_class": {
+      "obstacle": {
+        "P": 0.984,
+        "R": 1.0,
+        "mAP50": 0.995
+      },
+      "gate": {
+        "P": 0.939,
+        "R": 0.93,
+        "mAP50": 0.938
+      },
+      "gate_square": {
+        "P": 0.925,
+        "R": 1.0,
+        "mAP50": 0.987
+      },
+      "qr": {
+        "P": 0.966,
+        "R": 0.954,
+        "mAP50": 0.959
+      }
+    }
+  }
+}

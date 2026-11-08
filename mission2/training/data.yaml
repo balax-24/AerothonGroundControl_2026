@@ -1,0 +1,7 @@
+# YOLO dataset definition. Paths relative to this file's folder.
+path: .
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: obstacle      # the 6 ft x 3.5 ft branded board inside the exit corridor - box the BOARD only

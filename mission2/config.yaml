@@ -1,0 +1,142 @@
+# ============================================================================
+# AeroTHON 2026 Track 1 - Mission 2 (SkyScan) - Team Ignite Knights 4.0
+# ALL field coordinates are metres from the TAKE-OFF PAD: north (+n), east (+e).
+# Re-measure on event day (layout changes are announced 29 Oct at registration).
+# Walk the field with the drone (powered, disarmed) and read N/E from
+#   python src/mission.py --print-position
+# ============================================================================
+
+mavlink:
+  # Mission 2 has its OWN physical link: Pi 5 GPIO UART (pins 8/10) -> X7+ TELEM2.
+  # The GCS keeps the X7+ USB port. Two separate ports = the two programs can never corrupt each other.
+  url: /dev/ttyAMA0          # SITL: udp:127.0.0.1:14551
+  baud: 921600
+
+gcs:                         # Ignite Knights 4.0 GCS on the same Pi
+  url: http://127.0.0.1:8000
+  token_file: ~/aerothon_gcs/.env    # reads GCS_TOKEN= (or set env var GCS_TOKEN)
+  gimbal_speed: 20
+
+camera:                      # frames come from the GCS (/api/camera/stream, 960 px); gimbal via GCS API
+  relay_latency_s: 0.25       # MEASURE on the Pi (README: stopwatch test) - camera delay before frames reach Mission 2
+  hfov_deg: 81               # VERIFY with calibration step in README
+  vfov_deg: 51
+
+model:                       # YOLOv8n trained on your laptop (training/run_training.bat)
+  path: models/best_ncnn_model
+  conf: 0.5
+  imgsz: 640
+  classes: [obstacle, gate, gate_square, qr]
+
+scanner:                     # TFmini-S on a 180 deg sweep servo, 10-15 cm above the camera
+  enabled: true
+  port: /dev/ttyAMA2         # Pi 5 UART2 (GPIO4/5) - add  dtoverlay=uart2-pi5  to config.txt
+  baud: 115200
+  servo_gpio: 18
+  servo_min_us: 500          # pulse for -90 deg  - check your servo's datasheet
+  servo_max_us: 2500         # pulse for +90 deg
+  servo_trim_deg: 0.0        # set so that 0 deg points exactly forward
+  servo_invert: false        # true if +90 commanded points RIGHT instead of LEFT
+  angles_deg: null           # default -90..+90 in 10 deg steps
+  settle_s: 0.045            # servo settle before each reading (measure: README)
+  mount_fwd_m: 0.10          # TFmini-S ahead of the drone centre
+
+qr:
+  det_conf: 0.35             # YOLO confidence for 'qr' boxes (small codes at 10 m)
+  sightings: 2               # frames that must agree before a code is visited
+  same_code_m: 2.0           # codes closer than this are the same code
+  verify_frames: 4
+  verify_s: 5.0
+  match_threshold_std: 0.89  # standard QR codes, module compare (tests/test_qr_match.py): never a false match
+  recheck_band: 0.10         # score within this below the threshold -> second, longer look before deciding
+  match_threshold: 0.82      # real practice prints (tests/test_qr_prints.py): same >= 0.93, different <= 0.70
+  centre_tol_m: 0.2
+  store_dir: data/qr         # team + every checked code saved here (image, pattern, score)
+
+safety:
+  min_sats: 10
+  min_batt_volt: 14.4        # 4S pack (5.2 Ah): 3.6 V per cell. Preflight needs >= 15.4 V
+  abort_mode: BRAKE          # on any fault: BRAKE (stop dead), then LOITER for pilot
+  then_mode: LOITER
+  flight_area: [-3, -3, 45, 35]    # n_min, e_min, n_max, e_max - nothing outside this
+  red_zone:    [18, 20, 21, 23]    # 10x10 ft red zone (3.05 m) - MEASURE ON DAY
+  red_zone_margin: 2.0
+  max_mission_s: 600
+  fwd_stop_dist: 2.0         # open-field transit: hover if anything closer than this ahead
+
+flight:
+  cruise_alt: 4.0
+  corridor_alt: 1.4          # walls 8 ft (2.44 m), boards 6 ft on legs: TFmini plane (1.4 + 0.12 m) hits both
+  search_alt: 10.0           # 1 m QR ~ 55 px at 10 m: YOLO finds it, pattern is read at verify_alt
+  verify_alt: 5.0            # ~110-180 px: tested pattern match same >= 0.94 / different <= 0.84
+  drop_alt: 5.0              # rulebook: lower payload from 5 m
+  speed: 1.5
+  wp_tol: 0.6
+
+team_qr:
+  pos: [1.0, 0.0]            # team QR ~1 m in front of the take-off pad (walkthrough step 3)
+  scan_alt: 5.0
+  frames: 5
+  timeout_s: 8.0
+
+corridors:
+  forward:                   # green entry corridor, no obstacles
+    entry: [3.0, 2.0]
+    exit:  [9.7, 2.0]
+    expect_obstacles: false
+  return:                    # blue exit corridor, 3 static obstacles
+    entry: [9.7, 6.0]
+    exit:  [3.0, 6.0]
+    expect_obstacles: true
+
+search:
+  area: [12, 0, 42, 30]      # delivery zone 40 x 30 m (n_min, e_min, n_max, e_max)
+  lane_spacing: 10.0         # 10 m alt, HFOV 81 deg -> 17 m wide footprint: 10 m lanes overlap well
+  lookahead_m: 1.2           # ~1.5 m/s: codes stay sharp
+
+corridor:                    # CorridorPilot tuning (tested in tests/sim_corridor.py)
+  width: 3.5                 # 11.5 ft
+  obstacle_width: 1.07       # 3.5 ft
+  obstacle_height: 1.83      # 6 ft board (label ONLY the board, not the legs)
+  drone_radius: 0.55         # prop-tip radius 0.50 + 5 cm
+  obstacle_margin: 0.20
+  wall_margin: 0.15
+  wall_sum_tol: 0.35
+  hfov_deg: 81
+  vfov_deg: 51
+  v_max: 0.5
+  k_fwd: 0.5
+  k_lat: 0.8
+  v_lat_max: 0.35
+  lat_tol: 0.15
+  stop_dist: 0.7             # hard stop on the TFmini forward reading: prop tip (0.45 m ahead of it) keeps 0.25 m
+  side_stop: 0.15
+  obstacle_depth: 0.1         # board thickness along the corridor
+  clear_r: 0.75              # drone CENTRE keeps >= this from any board (prop tip 0.50 -> >= 0.25 m gap)
+  lag_tau: 0.45              # ArduCopter velocity response (fitted from SITL drift)
+  horizon: 1.2               # seconds of predicted motion that must stay clear
+  look_ahead: 7.0
+  exit_extra: 1.5
+  stall_timeout: 20
+  max_frame_age: 0.9         # camera frames older than this are ignored
+  require_side_rangefinders: true   # satisfied by the TFmini-S sweep
+  rf_mount_fwd: 0.10
+  wall_band: 0.25            # scan hits this close to a wall are wall, not obstacle
+  wall_gate: 0.6
+  scan_max: 7.0
+  v_unknown: 0.2             # speed while the sweep has only seen part of a board
+  warmup_wall_hits: 6        # wall hits needed before entering
+
+winch:                       # N20 300 rpm, 30 mm spool, TB6612FNG on Pi GPIO (BCM numbers)
+  pwma_gpio: 12
+  ain1_gpio: 23
+  ain2_gpio: 24
+  stby_gpio: 25
+  slack_gpio: null           # optional slack/ground switch to GND (e.g. 26); null = by line length
+  invert: false              # true if "lower" reels IN on your build
+  line_speed_mps: 0.47       # at 100 % PWM - CALIBRATE: python src/winch.py --calibrate
+  lower_speed: 0.6           # ~0.28 m/s down (walkthrough: 0.3 m/s)
+  raise_speed: 0.9
+  hook_below_drone_m: 0.15   # hook height under the drone when reeled in
+  extra_line_m: 0.4          # pay out a bit more than the height -> line goes slack -> hook releases
+  slack_wait_s: 2.0

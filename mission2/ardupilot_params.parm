@@ -1,0 +1,49 @@
+# ArduCopter 4.5/4.6 parameters for Ignite Knights Mission 2. Load in Mission Planner:
+# Config -> Full Parameter List -> Load from file -> Write Params -> REBOOT.
+# Check every line against your wiring before writing!
+#
+# --- Serial ports (fixes the T12 heartbeat conflict) ---
+# TELEM1 = Skydroid R12 (MAVLink2)
+SERIAL1_PROTOCOL,2
+# 57600
+SERIAL1_BAUD,57
+# TELEM2 = Raspberry Pi 5
+SERIAL2_PROTOCOL,2
+# 921600
+SERIAL2_BAUD,921
+#
+# --- Rangefinders: NONE on the flight controller ---
+# The TFmini-S is on the Raspberry Pi (UART2) on its sweep servo, read by Mission 2 directly.
+# Leave RNGFND1_TYPE = 0, otherwise ArduPilot refuses to arm with "Rangefinder 1: No Data".
+RNGFND1_TYPE,0
+#
+# --- Geofence: never leave the field ---
+FENCE_ENABLE,1
+# max alt + circle + polygon
+FENCE_TYPE,7
+FENCE_ALT_MAX,12
+FENCE_RADIUS,60
+# Brake (or Land) - NOT RTL, RTL could climb into the corridor arch
+FENCE_ACTION,4
+#
+# --- Guided behaviour ---
+# stop if Pi stops sending velocity for 3 s
+GUID_TIMEOUT,3
+# 2 m/s max position-control speed
+WPNAV_SPEED,200
+WPNAV_ACCEL,100
+#
+# --- Payload outputs (pick 2 FREE outputs on the X7+, function 0 so DO_SET_SERVO works) ---
+# winch (continuous servo)
+SERVO9_FUNCTION,0
+# release hook
+SERVO10_FUNCTION,0
+#
+# --- Failsafes ---
+# RC loss -> RTL (set FS_OPTIONS so Guided continues only if you want)
+FS_THR_ENABLE,1
+FS_GCS_ENABLE,0
+# low battery -> RTL
+BATT_FS_LOW_ACT,2
+#
+# Put LOITER on a T12 switch position (FLTMODE*) - that is the pilot's instant take-over.

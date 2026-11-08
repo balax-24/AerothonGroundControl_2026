@@ -1,0 +1,15 @@
+# /etc/systemd/system/skyscan.service
+# Starts the mission script at boot. It only flies after the RC start switch is flipped.
+[Unit]
+Description=SkyScan Mission 2
+After=network-online.target mavlink-router.service
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/skyscan
+ExecStart=/usr/bin/python3 -m skyscan.main
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
